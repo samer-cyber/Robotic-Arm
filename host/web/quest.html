@@ -1,0 +1,332 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Arm teleop</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<!--
+  Quest 3 hand teleop. Open this in the Quest browser from the link
+  control.py prints. It tracks both hands with WebXR and sends one palm pose
+  to the laptop about 20 times a second; the laptop does the IK and drives
+  the arm (host/armlink/teleop.py has the maths and the reasons).
+
+    hold a pinch on your OTHER hand   the arm follows your palm (clutch)
+    let go of it                      the arm stops where it is
+    pinch on the arm hand             close the gripper; release opens it
+-->
+<style>
+:root{--bg:#101319;--panel:#191d26;--line:#2a2f3c;--fg:#e7eaf0;--dim:#8c94a6;
+      --accent:#5aa9e6;--good:#4ade80;--warn:#fbbf24;--bad:#f87171}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);
+     font:16px/1.5 ui-sans-serif,system-ui,Segoe UI,Roboto,sans-serif}
+main{max-width:760px;margin:0 auto;padding:28px 20px 40px}
+h1{font-size:26px;margin:0 0 6px}
+p{color:var(--dim);margin:0 0 14px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px;margin-top:16px}
+.card h2{font-size:13px;text-transform:uppercase;letter-spacing:.09em;color:var(--dim);margin:0 0 12px}
+button{background:#242935;color:var(--fg);border:1px solid var(--line);border-radius:10px;
+       padding:14px 22px;font-size:16px;cursor:pointer}
+button.p{background:var(--accent);border-color:var(--accent);color:#06121d;font-weight:700}
+button:disabled{opacity:.45;cursor:default}
+.row{display:grid;grid-template-columns:200px 1fr;gap:10px;align-items:center;margin-bottom:12px}
+.row label{color:var(--dim);font-size:13px}
+select,input[type=number]{background:#0c0f14;color:var(--fg);border:1px solid var(--line);
+  border-radius:8px;padding:9px 10px;font-size:16px;width:100%}
+.three{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.three span{display:block;color:var(--dim);font-size:13px;margin-bottom:3px}
+#status{font-variant-numeric:tabular-nums}
+.ok{color:var(--good)}.warn{color:var(--warn)}.bad{color:var(--bad)}
+ul{margin:0;padding-left:20px;color:var(--dim)}
+li{margin-bottom:6px}
+b{color:var(--fg);font-weight:600}
+@media(max-width:560px){.row{grid-template-columns:1fr}}
+</style>
+<script type="importmap">
+{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"}}
+</script>
+</head><body>
+<main>
+  <h1>Arm teleop</h1>
+  <p>Your hand drives the arm's hand. Nothing moves unless you are holding the clutch.</p>
+
+  <button id="ready" title="elbow bent, tool about 30 cm out and 33 cm up">Ready pose</button>
+  <button id="go" class="p" disabled>Start</button>
+  <span id="xrnote" style="margin-left:12px;color:var(--dim)"></span>
+  <p style="margin-top:12px"><a href="/vr" style="color:var(--accent)">Or drive a 3D twin of the arm instead</a>
+    - drag its tip in VR, no hand mapping involved.</p>
+
+  <div class="card">
+    <h2>Status</h2>
+    <div id="status">checking the connection to the laptop…</div>
+  </div>
+
+  <div class="card">
+    <h2>How</h2>
+    <ul>
+      <li><b>Ready pose first</b> (motors enabled on the panel): it bends the arm so it has room
+          to move every way. A straight arm cannot go up or out, so it will not start from one.</li>
+      <li><b>Hold a pinch on your other hand</b> (thumb on index): the arm follows your palm.</li>
+      <li><b>Let go</b>: the arm stops. Move your hand somewhere comfortable and pinch again to carry on.</li>
+      <li><b>Pinch on the arm hand</b> closes the gripper; releasing the pinch opens it.</li>
+      <li>The ball on your palm turns <span class="ok">green</span> while the arm follows,
+          <span class="warn">amber</span> when your hand has gone further than the arm can reach
+          (it waits at the edge), <span class="bad">red</span> when the arm refused.</li>
+      <li>The arm is small. From the ready pose it has roughly 15 cm up, 15 cm down, 12 cm out and
+          8 cm back; sideways it swings round. Small, slow moves; lower the scale if it keeps
+          hitting the edge.</li>
+    </ul>
+  </div>
+
+  <div class="card">
+    <h2>Settings</h2>
+    <div class="row"><label for="hand">Arm hand</label>
+      <select id="hand"><option value="right">right (clutch on the left)</option>
+        <option value="left">left (clutch on the right)</option></select></div>
+    <div class="row"><label for="yaw">Where you stand: with J1 at 0, J2 going + on the panel leans the arm</label>
+      <select id="yaw">
+        <option value="0">away from me</option>
+        <option value="180">towards me</option>
+        <option value="90">to my right</option>
+        <option value="-90">to my left</option></select></div>
+    <div class="row"><label for="scale">Scale (arm mm per hand mm)</label>
+      <input id="scale" type="number" min="0.1" max="3" step="0.1" value="1"></div>
+    <div class="row"><label for="feed">Speed (feed, 0.05-1)</label>
+      <input id="feed" type="number" min="0.05" max="1" step="0.05" value="0.6"></div>
+    <div class="row"><label for="orient">Follow hand rotation</label>
+      <select id="orient"><option value="0">no, position only: the wrist holds still</option>
+        <option value="1">yes - ignored until J4-J6 are checked (docs/calibration.md)</option></select></div>
+    <div class="row"><label>Palm centre offset, mm</label>
+      <div class="three">
+        <div><span>to the fingers</span><input id="ofx" type="number" step="5" value="0"></div>
+        <div><span>to the thumb</span><input id="ofy" type="number" step="5" value="0"></div>
+        <div><span>out of the palm</span><input id="ofz" type="number" step="5" value="0"></div>
+      </div></div>
+    <p style="margin:0;font-size:13px">The palm centre is the point the gripper turns around. Start at
+      the middle of your palm (all zero); if turning your hand also drags the arm sideways, move it.</p>
+  </div>
+</main>
+
+<script type="module">
+const $ = (id) => document.getElementById(id);
+// The key comes in the link once; after that the page remembers it, so the
+// bookmark can be just https://<pc>:8443
+const KEY = (() => {
+  const k = new URLSearchParams(location.search).get('k');
+  try {
+    if (k) localStorage.setItem('arm-key', k);
+    return k || localStorage.getItem('arm-key') || '';
+  } catch (e) { return k || ''; }
+})();
+const FIELDS = ['hand', 'yaw', 'scale', 'feed', 'orient', 'ofx', 'ofy', 'ofz'];
+
+// ---------------------------------------------------------------- settings --
+// v3: "where you stand" now means which way J2 + leans from where you are,
+// so an old answer to the old question is dropped; v2 had already dropped
+// rotation (now off by default). Everything else carries over.
+const STORE = 'arm-teleop-3';
+function loadSettings() {
+  try {
+    let saved = JSON.parse(localStorage.getItem(STORE) || 'null');
+    if (!saved) {
+      saved = JSON.parse(localStorage.getItem('arm-teleop-2')
+        || localStorage.getItem('arm-teleop') || '{}');
+      delete saved.orient;
+      delete saved.yaw;
+    }
+    for (const f of FIELDS) if (saved[f] !== undefined) $(f).value = saved[f];
+  } catch (e) { /* private window or blocked storage: defaults are fine */ }
+}
+function settings() {
+  const s = {};
+  for (const f of FIELDS) s[f] = $(f).value;
+  return {
+    hand: s.hand, yaw: +s.yaw, scale: +s.scale, feed: +s.feed, orient: s.orient === '1',
+    off: [+s.ofx / 1000, +s.ofy / 1000, +s.ofz / 1000],
+  };
+}
+// What the panel needs to know. Also sent with every sample, so a restarted
+// control.py uses what this page shows, not its defaults (the 15:02 run on
+// 2026-11-07 ran with the default stand setting for exactly that reason).
+function cfgOf(s) {
+  return { scale: s.scale, yaw_deg: s.yaw, feed: s.feed, orientation: s.orient };
+}
+async function pushSettings() {
+  const s = settings();
+  try { localStorage.setItem(STORE, JSON.stringify(Object.fromEntries(FIELDS.map((f) => [f, $(f).value])))); } catch (e) {}
+  const j = await post({ action: 'teleop_cfg', cfg: cfgOf(s) });
+  if (j) show(j.ok ? { status: 'connected', detail: 'ready when you are' } : j);
+}
+async function readyPose() {
+  show({ status: 'moving to the ready pose', detail: 'motors must be enabled on the panel' });
+  show(await post({ action: 'teleop_ready', feed: settings().feed }));
+}
+
+// --------------------------------------------------------------- the link --
+async function post(body) {
+  try {
+    const r = await fetch('/api', { method: 'POST', body: JSON.stringify(body),
+      headers: { 'Content-Type': 'application/json', 'X-Arm-Key': KEY } });
+    const j = await r.json();
+    if (r.status === 403) j.ok = false;
+    return j;
+  } catch (e) {
+    return { ok: false, status: 'no connection', detail: 'is control.py still running?' };
+  }
+}
+
+let lastStatus = 'idle';
+function show(j) {
+  lastStatus = j.status || (j.ok ? 'ok' : 'error');
+  const cls = /following|engaged|holding|connected|ready pose/.test(lastStatus) ? 'ok'
+    : /reach|straight|moving/.test(lastStatus) ? 'warn'
+    : /refus|wrong|no connection|error|failed/.test(lastStatus) ? 'bad' : '';
+  $('status').innerHTML = `<span class="${cls}">${lastStatus}</span>` +
+    (j.detail ? ` <span style="color:var(--dim)">- ${j.detail}</span>` : '') +
+    (j.sent !== undefined ? ` <span style="color:var(--dim)">· ${j.sent} moves</span>` : '') +
+    (j.grip ? ` <span style="color:var(--dim)">· grip ${j.grip}</span>` : '');
+}
+
+// ------------------------------------------------------------------ start --
+let THREE;
+async function init() {
+  loadSettings();
+  for (const f of FIELDS) $(f).addEventListener('change', pushSettings);
+  $('ready').onclick = readyPose;
+  pushSettings();
+  if (!window.isSecureContext) {
+    $('xrnote').textContent = 'WebXR needs https or localhost: open the exact link control.py printed.';
+    return;
+  }
+  if (!navigator.xr) {
+    $('xrnote').textContent = 'No WebXR in this browser. Open this page in the Quest browser.';
+    return;
+  }
+  try { THREE = await import('three'); }
+  catch (e) { $('xrnote').textContent = 'Could not load three.js - the headset needs internet for it.'; return; }
+  const ar = await navigator.xr.isSessionSupported('immersive-ar').catch(() => false);
+  const vr = ar ? false : await navigator.xr.isSessionSupported('immersive-vr').catch(() => false);
+  if (!ar && !vr) { $('xrnote').textContent = 'This device cannot start an immersive session.'; return; }
+  $('xrnote').textContent = ar ? 'passthrough' : 'VR (no passthrough here)';
+  $('go').disabled = false;
+  $('go').onclick = () => start(ar ? 'immersive-ar' : 'immersive-vr');
+}
+
+// ------------------------------------------------------------ hand frames --
+const JOINTS = ['wrist', 'index-finger-phalanx-proximal', 'middle-finger-phalanx-proximal',
+  'pinky-finger-phalanx-proximal', 'thumb-tip', 'index-finger-tip'];
+
+// Palm pose from the joints rather than from the wrist joint's own axes: the
+// frame below is built the same way on either hand and does not depend on
+// how a runtime orients its joint spaces. Only changes in it are used.
+function readHand(frame, ref, hand, side, off) {
+  const p = {};
+  for (const n of JOINTS) {
+    const space = hand.get(n);
+    const pose = space && frame.getJointPose(space, ref);
+    if (!pose) return null;
+    const t = pose.transform.position;
+    p[n] = new THREE.Vector3(t.x, t.y, t.z);
+  }
+  const wrist = p['wrist'], mid = p['middle-finger-phalanx-proximal'];
+  const fwd = mid.clone().sub(wrist).normalize();                      // to the fingers
+  const across = p['index-finger-phalanx-proximal'].clone()
+    .sub(p['pinky-finger-phalanx-proximal']);
+  across.sub(fwd.clone().multiplyScalar(across.dot(fwd))).normalize(); // to the thumb side
+  const third = new THREE.Vector3().crossVectors(fwd, across);         // right-handed frame
+  const palmOut = side === 'right' ? third.clone().negate() : third;   // out of the palm
+  const q = new THREE.Quaternion().setFromRotationMatrix(
+    new THREE.Matrix4().makeBasis(fwd, across, third));
+  const centre = wrist.clone().add(mid).multiplyScalar(0.5)
+    .addScaledVector(fwd, off[0]).addScaledVector(across, off[1]).addScaledVector(palmOut, off[2]);
+  return { centre, q, pinch: p['thumb-tip'].distanceTo(p['index-finger-tip']), tip: p['index-finger-tip'] };
+}
+
+// Pinch with hysteresis, so a pinch held at the threshold does not chatter.
+const pinched = (was, d) => (d == null ? false : d < 0.018 ? true : d > 0.035 ? false : was);
+
+// ------------------------------------------------------------- the session --
+let latest = null, inflight = false, sending = null;
+
+async function start(mode) {
+  const s0 = settings();
+  const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+  renderer.setClearColor(0x000000, mode === 'immersive-ar' ? 0 : 1);
+  renderer.xr.enabled = true;
+  renderer.xr.setReferenceSpaceType('local');
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera();
+  const dot = (r, c) => new THREE.Mesh(new THREE.SphereGeometry(r, 20, 14),
+    new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: 0.85 }));
+  const palm = dot(0.014, 0xffffff);
+  palm.add(new THREE.AxesHelper(0.06));      // shows the palm frame the arm copies
+  const clutchDot = dot(0.009, 0x888888);
+  scene.add(palm, clutchDot);
+
+  let session;
+  try {
+    session = await navigator.xr.requestSession(mode, { optionalFeatures: ['hand-tracking'] });
+  } catch (e) {
+    show({ ok: false, status: 'could not start XR', detail: String(e.message || e) });
+    return;
+  }
+  await renderer.xr.setSession(session);
+  $('go').disabled = true;
+
+  let grip = false, clutch = false, warnedNoHands = false;
+  renderer.setAnimationLoop((time, frame) => {
+    if (frame) {
+      const ref = renderer.xr.getReferenceSpace();
+      const s = settings();
+      let armHand = null, otherHand = null;
+      for (const src of frame.session.inputSources) {
+        if (!src.hand) continue;
+        if (src.handedness === s.hand) armHand = src.hand; else otherHand = src.hand;
+      }
+      const otherSide = s.hand === 'right' ? 'left' : 'right';
+      const a = armHand && readHand(frame, ref, armHand, s.hand, s.off);
+      const o = otherHand && readHand(frame, ref, otherHand, otherSide, s.off);
+      grip = pinched(grip, a ? a.pinch : null);
+      clutch = pinched(clutch, o ? o.pinch : null);
+      const head = frame.getViewerPose(ref)?.transform.orientation;
+      latest = a
+        ? { pos: [a.centre.x, a.centre.y, a.centre.z], quat: [a.q.x, a.q.y, a.q.z, a.q.w],
+            pinch: grip, clutch: clutch && !!o, head: head ? [head.x, head.y, head.z, head.w] : null }
+        : { pos: null, quat: null, pinch: false, clutch: false, head: null };
+      if (!armHand && !otherHand && !warnedNoHands) {
+        warnedNoHands = true;
+        show({ ok: false, status: 'no hands', detail: 'put the controllers down; hand tracking must be on in the Quest settings' });
+      }
+      palm.visible = !!a;
+      if (a) { palm.position.copy(a.centre); palm.quaternion.copy(a.q); }
+      clutchDot.visible = !!o;
+      if (o) { clutchDot.position.copy(o.tip); clutchDot.material.color.set(clutch ? 0x5aa9e6 : 0x888888); }
+      palm.material.color.set(
+        /following|holding|engaged/.test(lastStatus) && clutch ? 0x4ade80
+          : /reach|straight/.test(lastStatus) ? 0xfbbf24
+          : /refus|wrong|no connection|failed/.test(lastStatus) ? 0xf87171 : 0xffffff);
+    }
+    renderer.render(scene, camera);
+  });
+
+  // Sampling: send the newest pose whenever the last one has been answered,
+  // no faster than every 50 ms. Poses in between are simply dropped.
+  sending = setInterval(async () => {
+    if (inflight || !latest) return;
+    inflight = true;
+    const j = await post({ action: 'teleop', sample: latest, cfg: cfgOf(settings()) });
+    inflight = false;
+    if (j) show(j);
+  }, 50);
+
+  session.addEventListener('end', async () => {
+    clearInterval(sending);
+    renderer.setAnimationLoop(null);
+    latest = null;
+    while (inflight) await new Promise((r) => setTimeout(r, 20));
+    show(await post({ action: 'teleop', sample: { pos: null, quat: null, clutch: false } }));
+    $('go').disabled = false;
+  });
+}
+
+init();
+</script>
+</body></html>

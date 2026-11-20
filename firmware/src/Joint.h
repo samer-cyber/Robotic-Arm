@@ -118,6 +118,8 @@ public:
   // responds to a failed external direction change by inserting a 2 ms
   // pause and retrying forever, so somebody has to notice.
   static uint16_t dirFaults(uint8_t i);
+  // GPIO wired to this joint's driver DIR input, or -1: direction over UART.
+  static int dirGpio(uint8_t i);
   static void     clearDirFaults();
 
 private:

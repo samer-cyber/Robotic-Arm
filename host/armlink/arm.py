@@ -193,13 +193,23 @@ class Arm:
         f = "" if feed is None else f" {feed:.3f}"
         return self.cmd(f"jog {self.joint_index(joint)} {deg:.4f}{f}")
 
-    def goto(self, targets: Iterable[Optional[float]], feed: Optional[float] = None) -> Reply:
-        """`None` for a joint leaves it where it is."""
+    def goto(self, targets: Iterable[Optional[float]], feed: Optional[float] = None,
+             verb: str = "goto") -> Reply:
+        """`None` for a joint leaves it where it is.
+
+        Always one value per joint the firmware reports, GRIP included: the
+        firmware reads up to that many values before the feed, so a shorter
+        list makes the feed the next joint's target (and the move full speed).
+        """
+        targets = list(targets)
+        n = len(self.meta) if self.meta else len(targets)
+        targets = (targets + [None] * n)[:max(n, len(targets))]
         parts = ["-" if t is None else f"{float(t):.4f}" for t in targets]
         f = "" if feed is None else f" {feed:.3f}"
-        return self.cmd("goto " + " ".join(parts) + f)
+        return self.cmd(verb + " " + " ".join(parts) + f)
 
-    def goto_named(self, mapping: dict, feed: Optional[float] = None) -> Reply:
+    def goto_named(self, mapping: dict, feed: Optional[float] = None,
+                   verb: str = "goto") -> Reply:
         """Move using a {joint_name: degrees} map.
 
         Positional lists break as soon as the joint set changes - a pose saved
@@ -223,7 +233,19 @@ class Arm:
             targets.append(v if (v is not None and j.name in usable) else None)
         if all(t is None for t in targets):
             return self.cmd("state")     # nothing to do, but stay well-formed
-        return self.goto(targets, feed)
+        return self.goto(targets, feed, verb=verb)
+
+    def follow_named(self, mapping: dict, feed: Optional[float] = None) -> Reply:
+        """Like goto_named, for a live stream (teleop): every joint re-targets
+        on its own full ramp instead of all being slowed to arrive together.
+        Firmware before 1.3.1 has no `follow`; this falls back to goto once and
+        remembers."""
+        if not getattr(self, "_no_follow", False):
+            r = self.goto_named(mapping, feed, verb="follow")
+            if r.ok or r.err_name != "unknown-command":
+                return r
+            self._no_follow = True
+        return self.goto_named(mapping, feed)
 
     def teach(self, joint, deg: float) -> Reply:
         who = "all" if joint == "all" else str(self.joint_index(joint))

@@ -31,6 +31,7 @@ public:
   ErrCode moveJoint(uint8_t i, float deg, float feed);
   // targets[] must have JOINT_COUNT entries; NAN means "leave this one alone".
   ErrCode moveAll(const float* targets, float feed, uint8_t* blame);
+  ErrCode followAll(const float* targets, float feed, uint8_t* blame);
   bool    isMoving() const;
   uint8_t attachedCount() const;
 
@@ -49,6 +50,7 @@ private:
   bool    estopLatched = false;
   char    event[96]    = {0};
   uint32_t lastSaveMs  = 0;
+  uint32_t lastResetCheckMs = 0;
   float    savedAt[JOINT_COUNT] = {0};
 };
 

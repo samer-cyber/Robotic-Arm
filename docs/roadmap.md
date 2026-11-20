@@ -11,6 +11,8 @@ video. Nothing here needs a new PCB.
   correct gear ratios (16 / 21 / 16).
 - A **digital twin** from the CAD, 6-DOF IK, and click-and-drag control
   (`host/control.py` then `/twin`).
+- **Quest 3 hand teleop** (`control.py`), tested against the simulator,
+  not yet on the motors.
 - The September vision demo reached the object but landed offset. Likely
   causes, biggest first: gear ratios 5-6 % off; J2's disc B fouling its ring
   (see [gearbox notes](gearbox.md)); an approximate camera transform; the old
@@ -18,27 +20,34 @@ video. Nothing here needs a new PCB.
 
 ## Next: the arm does what it is told
 
-1. **Flash 1.3.0, fix the saved ratios, check signs in the twin.**
-   [calibration.md](calibration.md) steps 1-2. Takes about 20 minutes.
+1. **Check signs and zero in the twin.** Firmware 1.3.0 is flashed and the
+   ratios are saved (2026-11-07); [calibration.md](calibration.md) step 2 is
+   what is left. About 15 minutes.
 2. **Reprint J2's disc B** from the v7 generator (21 rollers). It is the one
    part in the arm that interferes in CAD.
 3. **Calibrate the gripper** (calibration.md step 3) and measure the tool point.
 4. **Repeatability test**: send the same pose 20 times and mark the fingertip.
    That spread is the accuracy floor for everything below.
 
-## Then: teleoperation with the Quest 3 (the fun one)
+## Now: teleoperation with the Quest 3 (built, tested in simulation)
 
-A web page in the Quest browser reads hand tracking (WebXR). Your wrist pose
-goes to the same IK the twin uses, and the arm follows; pinch closes the
-gripper. No app, no Unity, no install. The panel already serves pages and
-solves IK, so this is one HTML file and one endpoint.
+A page in the Quest browser reads hand tracking (WebXR), and the arm's hand
+follows your palm; pinch closes the gripper. No app, no Unity, no install:
+`python control.py`, open the printed link on the headset once and bookmark it. How to use
+it is in [host/README.md](../host/README.md#quest-3-teleop).
 
 - Clutch: the arm only follows while you pinch your other hand, so you can
   reposition your hand without dragging the arm along.
-- The arm is slow, and that's fine: it chases the latest target and drops the rest.
-- Your eyes close the loop, so teleop works before the camera is calibrated.
+- Sampled, not streamed: the newest pose goes out about 20 times a second and
+  the rest are dropped; the arm chases the latest target.
+- Your eyes close the loop. No camera needed for this step.
 
-## Then: learning from demonstrations (the VLA path)
+Next on hardware: run it with the motors connected, position only first,
+then with the wrist once J4-J6 run.
+
+## Later: learning from demonstrations (the VLA path)
+
+Cameras come in here, not before.
 
 1. **Record** teleop sessions: camera frames + joint angles + gripper, in the
    [LeRobot](https://github.com/huggingface/lerobot) dataset format. 50-100
@@ -46,9 +55,9 @@ solves IK, so this is one HTML file and one endpoint.
 2. **Train ACT** on the laptop. ACT is small enough for an RTX 3050, and it
    learns the arm as it actually behaves, offsets included, as long as the arm
    is repeatable.
-3. **Fine-tune SmolVLA** (450 M) on the same data, on a rented GPU for an
-   evening. Inference fits the laptop. That gives you a language-conditioned
-   policy: "pick up the red block".
+3. **Fine-tune SmolVLA** (450 M) on the same data on a 4090 / 5090 (there is
+   access to one), an evening's run. Inference fits the laptop. That gives a
+   language-conditioned policy: "pick up the red block".
 
 What does **not** fit: OpenVLA (7 B) or pi0 running locally on a 4-6 GB card,
 and any VLA used zero-shot on a custom arm without fine-tuning.

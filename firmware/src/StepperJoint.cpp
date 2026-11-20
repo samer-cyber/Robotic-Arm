@@ -56,6 +56,15 @@ static bool tmcExternalDirPin(uint8_t pin, uint8_t value) {
     s_dirFaults[joint] = 0;
     return wantPositive;                  // already there, no bus traffic
   }
+  // Never wait for the bus in here: this usually runs on the StepperTask,
+  // which generates every joint's steps. If the main loop is mid-transaction,
+  // say "not yet"; FastAccelStepper pauses this joint 2 ms and asks again.
+  // That is not a fault, so it does not count towards the e-stop.
+  TmcLock bus(0);
+  if (!bus.held()) {
+    tmcBus.noteBusy(joint);
+    return !wantPositive;
+  }
   if (tmcBus.setDirection(joint, wantPositive)) {
     s_dirFaults[joint] = 0;
     return wantPositive;
@@ -64,6 +73,22 @@ static bool tmcExternalDirPin(uint8_t pin, uint8_t value) {
   // than stepping in a direction the driver was never told about.
   s_dirFaults[joint]++;
   return !wantPositive;
+}
+
+// ===========================================================================
+//  Which joints have a working DIR line (fw 1.4.0, 2026-11-20).
+//
+//  `diag dirpin` showed J2's DIR (GPIO 22) and J3's (GPIO 27) follow the ESP32;
+//  J1's driver never sees its DIR line, whatever GPIO feeds it - that module is
+//  the one that pushed every joint onto UART direction in 1.2.0. So J2 and J3
+//  steer with their DIR pins (the shaft bit then stays at `invert` for good),
+//  and J1 keeps the shaft bit over UART. LOW = positive, the same sense the
+//  shaft-bit scheme always used with DIR sitting at 0.
+// ===========================================================================
+static const int DIR_GPIO[STEPPER_COUNT] = {-1, 22, 27};
+
+int StepperJoint::dirGpio(uint8_t i) {
+  return (i < STEPPER_COUNT) ? DIR_GPIO[i] : -1;
 }
 
 uint16_t StepperJoint::dirFaults(uint8_t i) {
@@ -123,7 +148,15 @@ bool StepperJoint::begin(uint8_t index, Print& log) {
   // A VIRTUAL direction pin. Nothing is wired to it; the number just tells
   // FastAccelStepper to route direction changes through the callback above,
   // which writes the TMC2209 shaft bit over UART.
-  st->setDirectionPin((uint8_t)(PIN_EXTERNAL_FLAG | idx), true, 0);
+  if (dirGpio(idx) >= 0) {
+    // A real DIR line: HIGH counts down, so LOW is positive. 200 us before the
+    // first step after a reversal, far more than the TMC2209 needs.
+    pinMode(dirGpio(idx), OUTPUT);
+    digitalWrite(dirGpio(idx), LOW);
+    st->setDirectionPin((uint8_t)dirGpio(idx), false, 200);
+  } else {
+    st->setDirectionPin((uint8_t)(PIN_EXTERNAL_FLAG | idx), true, 0);
+  }
   st->setAutoEnable(false);          // the enable line is ours to drive
   st->setSpeedInHz((uint32_t)maxStepRate());
   st->setAcceleration((int32_t)fmaxf(1.0f, cfg().maxAccDeg * stepsPerDegree()));
@@ -182,6 +215,8 @@ ErrCode StepperJoint::prepareDirection(float deg) {
 
   // Already moving: FastAccelStepper owns the changeover. Do not fight it.
   if (st->isRunning()) return E_OK;
+  // A real DIR pin: FastAccelStepper sets it with the first step.
+  if (dirGpio(idx) >= 0) return E_OK;
 
   if (!tmcBus.setDirection(idx, target > now)) return E_DRIVER_OFFLINE;
   return E_OK;

@@ -318,7 +318,7 @@ class FakeSerial:
             self._emit(f"< target {x.name}={deg:.3f}")
             return self._emit("ok")
 
-        if c == "goto":
+        if c in ("goto", "follow"):        # follow: no shared arrival time
             if self.estop:
                 return self._emit("err 10 estop")
             if not self.enabled:
@@ -348,6 +348,8 @@ class FakeSerial:
                     continue
                 if self.j[i] is self._g and self.grip["continuous"]:
                     self._grip_drive_to(v)
+                elif c == "follow":
+                    self.j[i].move_to(v, feed)
                 else:
                     self.j[i].move_to(v, feed, seconds=longest)
             return self._emit("ok")

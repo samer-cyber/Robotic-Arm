@@ -83,6 +83,7 @@ servo), 5-7 wrist.
 - Hardware (CAD, STL, KiCad, `description/` meshes):
   [CERN-OHL-P-2.0](LICENSE-HARDWARE)
 
-The hand on the end is a third-party design and is not part of this repo.
+The hand on the end was a gift from a friend, who bought it online. Its
+designer is unknown, so it is not part of this repo.
 
 Built by [Samer Haddadin](https://samerhaddadin.me).

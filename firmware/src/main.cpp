@@ -39,6 +39,22 @@ void setup() {
   Serial.println(configLoad() ? "# config restored from flash"
                               : "# no saved config - using defaults");
 
+  // The old DIR lines (GPIO 32, 22, 27) still run to the drivers' DIR
+  // inputs. Left undriven they float, and a floating DIR can flip a joint's
+  // direction on noise - from the STEP line beside it, at the very moment the
+  // driver reads DIR. The joint then runs the wrong way and the step counter
+  // never knows: position lost with no skipped steps. Hold them LOW, so
+  // direction is the shaft bit alone, as intended. (On 2026-11-07 all three
+  // drivers read DIR = 0 at rest, so LOW agrees with what is already there.)
+  // Skipped if `setpin` has given one of these GPIOs to a joint.
+  // 22 and 27 are J2/J3's live DIR lines since 1.4.0 (StepperJoint drives them).
+  static const uint8_t OLD_DIR[] = {32, 33};
+  for (uint8_t g : OLD_DIR) {
+    if (pinOwner(-1, g) >= 0 || g == TMC_UART_RX || g == TMC_UART_TX) continue;
+    pinMode(g, OUTPUT);
+    digitalWrite(g, LOW);
+  }
+
   tmcBus.begin(Serial);
   arm.begin(Serial);
 

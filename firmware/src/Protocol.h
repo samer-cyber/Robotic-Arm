@@ -41,7 +41,7 @@ private:
   void cmdSet(int argc, char** argv);
   void cmdPins(int argc, char** argv);
   void cmdMove(int argc, char** argv, bool relative);
-  void cmdMoveAll(int argc, char** argv);
+  void cmdMoveAll(int argc, char** argv, bool follow = false);
   void cmdTeach(int argc, char** argv);
   void cmdDriver(int argc, char** argv);
   void cmdDiag(int argc, char** argv);

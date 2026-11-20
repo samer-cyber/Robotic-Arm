@@ -34,13 +34,13 @@
   },
 
   "firmware_map": {
-    "_note": "model_deg = sign * firmware_deg + offset. All signs are UNVERIFIED: jog one joint +10 deg with the twin open and flip its sign here if the twin turns the other way (docs/calibration.md). offset is for a firmware zero that is not the straight-up pose. J3 = +1 is the reading under which the saved poses are physically possible (J2 -120 / J3 +120 folds the arm beside the base instead of through the desk).",
-    "J1": {"sign":  1, "offset": 0.0},
-    "J2": {"sign":  1, "offset": 0.0},
-    "J3": {"sign":  1, "offset": 0.0},
-    "J4": {"sign":  1, "offset": 0.0},
-    "J5": {"sign":  1, "offset": 0.0},
-    "J6": {"sign":  1, "offset": 0.0}
+    "_note": "model_deg = sign * firmware_deg + offset. All signs are UNVERIFIED: jog one joint +10 deg with the twin open and flip its sign here if the twin turns the other way (docs/calibration.md). offset is for a firmware zero that is not the straight-up pose. J3 = +1 is the reading under which the saved poses are physically possible (J2 -120 / J3 +120 folds the arm beside the base instead of through the desk). checked: true once the real joint and the twin turn the same way for +10 deg (sign) and agree at 0 (offset); Quest teleop follows hand rotation only when J4-J6 are checked.",
+    "J1": {"sign":  1, "offset": 0.0, "checked": false},
+    "J2": {"sign":  1, "offset": 0.0, "checked": false},
+    "J3": {"sign":  1, "offset": 0.0, "checked": false},
+    "J4": {"sign":  1, "offset": 0.0, "checked": false},
+    "J5": {"sign":  1, "offset": 0.0, "checked": false},
+    "J6": {"sign":  1, "offset": 0.0, "checked": false}
   },
 
   "gripper": {"firmware_joint": "GRIP", "kind": "continuous servo on a tendon spool", "range_pct": [0, 100]}

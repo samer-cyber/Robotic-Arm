@@ -80,10 +80,24 @@ void Arm::poll() {
   // indefinitely and the joint just stops, silently. 50 retries is 100 ms.
   for (uint8_t i = 0; i < STEPPER_COUNT; i++) {
     if (StepperJoint::dirFaults(i) > 50) {
+      StepperJoint::clearDirFaults();
+      emergencyStop();                       // first: it writes its own note
       note("%s direction write failing - TMC UART bus lost mid-move",
            JCFG[i].name);
-      StepperJoint::clearDirFaults();
-      emergencyStop();
+      break;
+    }
+  }
+  // Twice a second: has a driver reset under us? (See TmcBus::driverWasReset.)
+  // The position of that joint is unknown from then on, so stop and say so
+  // rather than carry on counting steps that now mean something else.
+  const uint32_t now = millis();
+  if (now - lastResetCheckMs >= 500) {
+    lastResetCheckMs = now;
+    for (uint8_t i = 0; i < STEPPER_COUNT; i++) {
+      if (!tmcBus.online(i) || !tmcBus.driverWasReset(i)) continue;
+      emergencyStop();                       // first: it writes its own note
+      tmcBus.applyConfig(i);                 // settings back, flag cleared
+      note("%s driver reset (supply dip?): position lost - check it, then teach", JCFG[i].name);
       break;
     }
   }
@@ -166,6 +180,34 @@ ErrCode Arm::moveAll(const float* targets, float feed, uint8_t* blame) {
   for (uint8_t i = 0; i < JOINT_COUNT; i++) {
     if (isnan(targets[i])) continue;
     const ErrCode e = j[i]->moveToTimed(targets[i], longest);
+    if (e != E_OK) { if (blame) *blame = i; return e; }
+  }
+  return E_OK;
+}
+
+// Streaming: every joint heads for its target on its own full ramp (times
+// feed), re-targeting whatever it was doing. No arrival time is shared, so a
+// small correction is not crawled at a fraction of the speed the way goto
+// would. Same all-or-nothing validation as moveAll.
+ErrCode Arm::followAll(const float* targets, float feed, uint8_t* blame) {
+  if (blame) *blame = 0xFF;
+  if (estopLatched) return E_ESTOP;
+  if (!energised)   return E_DISABLED;
+
+  for (uint8_t i = 0; i < JOINT_COUNT; i++) {
+    if (isnan(targets[i])) continue;
+    if (!j[i] || !j[i]->attached()) { if (blame) *blame = i; return E_NOT_ATTACHED; }
+    const ErrCode e = j[i]->checkTravel(targets[i]);
+    if (e != E_OK) { if (blame) *blame = i; return e; }
+  }
+  for (uint8_t i = 0; i < JOINT_COUNT; i++) {
+    if (isnan(targets[i]) || j[i]->kind() != KIND_STEPPER) continue;
+    const ErrCode e = ((StepperJoint*)j[i])->prepareDirection(targets[i]);
+    if (e != E_OK) { if (blame) *blame = i; return e; }
+  }
+  for (uint8_t i = 0; i < JOINT_COUNT; i++) {
+    if (isnan(targets[i])) continue;
+    const ErrCode e = j[i]->moveTo(targets[i], feed);
     if (e != E_OK) { if (blame) *blame = i; return e; }
   }
   return E_OK;

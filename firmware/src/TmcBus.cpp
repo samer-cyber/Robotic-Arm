@@ -1,4 +1,7 @@
 #include "TmcBus.h"
+#include "Joint.h"
+#include <freertos/FreeRTOS.h>
+#include <freertos/semphr.h>
 
 TmcBus tmcBus;
 
@@ -7,8 +10,23 @@ TmcBus tmcBus;
 // works on most core versions and silently does not on others.
 #define TMC_PORT Serial2
 
+// --------------------------------------------------------------------- lock
+static SemaphoreHandle_t s_bus = nullptr;   // made in begin(), before any task uses the bus
+
+TmcLock::TmcLock(uint32_t waitTicks) : ok(true), took(false) {
+  if (!s_bus) return;                        // before begin(): single-threaded anyway
+  const TickType_t w = (waitTicks == 0xFFFFFFFFUL) ? portMAX_DELAY : (TickType_t)waitTicks;
+  took = (xSemaphoreTakeRecursive(s_bus, w) == pdTRUE);
+  ok = took;
+}
+
+TmcLock::~TmcLock() {
+  if (took) xSemaphoreGiveRecursive(s_bus);
+}
+
 // --------------------------------------------------------------- microsteps
 uint8_t tmcReadMres(TMC2209Stepper& t) {
+  TmcLock bus;
   return (uint8_t)((t.CHOPCONF() >> 24) & 0x0F);
 }
 
@@ -18,6 +36,7 @@ uint16_t tmcReadMicrosteps(TMC2209Stepper& t) {
 }
 
 void tmcSetMicrosteps(TMC2209Stepper& t, uint16_t microsteps) {
+  TmcLock bus;
   uint8_t mres;
   switch (microsteps) {
     case 256: mres = 0; break;
@@ -38,9 +57,12 @@ void tmcSetMicrosteps(TMC2209Stepper& t, uint16_t microsteps) {
 
 // --------------------------------------------------------------------- bus
 void TmcBus::begin(Print& log) {
+  if (!s_bus) s_bus = xSemaphoreCreateRecursiveMutex();
   TMC_PORT.begin(TMC_BAUD, SERIAL_8N1, TMC_UART_RX, TMC_UART_TX);
   delay(200);                     // let VS and the drivers' rails settle
 
+  TmcLock bus;
+  for (uint8_t i = 0; i < STEPPER_COUNT; i++) ifcntBase[i] = -1;
   for (uint8_t i = 0; i < STEPPER_COUNT; i++) {
     drv[i] = new TMC2209Stepper(&TMC_PORT, TMC_RSENSE, JPIN[i].tmcAddr);
     drv[i]->begin();
@@ -59,6 +81,7 @@ void TmcBus::begin(Print& log) {
 
 bool TmcBus::probe(uint8_t i) {
   if (i >= STEPPER_COUNT || !drv[i]) return false;
+  TmcLock bus;
   // Retry: one dropped frame at boot used to mark a healthy driver dead for
   // the whole session, and every later config write was then discarded.
   alive[i] = false;
@@ -87,6 +110,7 @@ bool TmcBus::allOnline() const {
 
 void TmcBus::applyConfig(uint8_t i) {
   if (i >= STEPPER_COUNT || !drv[i]) return;
+  TmcLock bus;
   const JointConfig& c = JCFG[i];
   TMC2209Stepper& t = *drv[i];
 
@@ -115,21 +139,65 @@ void TmcBus::applyConfig(uint8_t i) {
   TMC_PORT.flush();
   dirPos[i] = positive;
   dirKnown[i] = true;
+  t.GSTAT(0x07);              // clear reset/drv_err/uv_cp: a set bit now means news
+  syncCount(i);
+}
+
+bool TmcBus::driverWasReset(uint8_t i) {
+  if (i >= STEPPER_COUNT || !drv[i] || !alive[i]) return false;
+  TmcLock bus;
+  const uint8_t g = drv[i]->GSTAT();
+  if (drv[i]->CRCerror) return false;
+  return (g & 0x01) != 0;
+}
+
+// ------------------------------------------------------------------ health
+void TmcBus::syncCount(uint8_t i) {
+  TmcLock bus;
+  const uint8_t n = drv[i]->IFCNT();
+  ifcntBase[i] = drv[i]->CRCerror ? -1 : (int16_t)n;
+  sentSince[i] = 0;
+}
+
+TmcBus::Health TmcBus::health(uint8_t i) {
+  Health h = {0, 0, 0, -1};
+  if (i >= STEPPER_COUNT || !drv[i]) return h;
+  h.dirWrites = writesJ[i];
+  h.verifyFails = vfails[i];
+  h.busyRetries = busy[i];
+  if (!alive[i] || ifcntBase[i] < 0) return h;
+  TmcLock bus;
+  const uint8_t now = drv[i]->IFCNT();
+  if (drv[i]->CRCerror) return h;
+  // IFCNT is 8 bits, so this is exact for up to 255 writes between checks
+  // and a lower bound after that. Reading health() re-bases it.
+  const uint8_t landed = (uint8_t)(now - (uint8_t)ifcntBase[i]);
+  h.lost = (int)(uint8_t)((uint8_t)sentSince[i] - landed);
+  ifcntBase[i] = now;
+  sentSince[i] = 0;
+  return h;
 }
 
 // --------------------------------------------------------------- direction
 int TmcBus::readShaftBit(uint8_t i) {
   if (i >= STEPPER_COUNT || !drv[i] || !alive[i]) return -1;
+  TmcLock bus;
   const uint32_t g = drv[i]->GCONF();
-  if (g == 0xFFFFFFFFUL) return -1;          // bus read failed
+  // TMCStepper does not return 0xFFFFFFFF on a failed read: it returns 0 and
+  // sets CRCerror. Taken at face value that 0 says "shaft = 0", which
+  // "confirmed" every failed write that wanted shaft = 0 - the joint kept
+  // turning the old way while the step counter counted the new way. A real
+  // GCONF here is never 0 (pdn_disable and mstep_reg_select are set).
+  if (drv[i]->CRCerror || g == 0 || g == 0xFFFFFFFFUL) return -1;
   return (int)((g >> 3) & 1u);
 }
 
 bool TmcBus::writeShaft(uint8_t i, bool shaftBit) {
   if (i >= STEPPER_COUNT || !drv[i] || !alive[i]) return false;
+  TmcLock bus;
   TMC2209Stepper& t = *drv[i];
 
-  for (uint8_t attempt = 0; attempt < 2; attempt++) {
+  for (uint8_t attempt = 0; attempt < 3; attempt++) {
     t.shaft(shaftBit);
     // HardwareSerial.write() only queues bytes. Without this flush the
     // step pulses can start while the direction datagram is still sitting
@@ -137,8 +205,11 @@ bool TmcBus::writeShaft(uint8_t i, bool shaftBit) {
     TMC_PORT.flush();
     delayMicroseconds(200);                  // let the driver latch it
     dirWrites++;
+    writesJ[i]++;
+    sentSince[i]++;
 #if TMC_VERIFY_SHAFT
     if (readShaftBit(i) == (shaftBit ? 1 : 0)) return true;
+    vfails[i]++;
 #else
     return true;
 #endif
@@ -148,6 +219,7 @@ bool TmcBus::writeShaft(uint8_t i, bool shaftBit) {
 
 bool TmcBus::setDirection(uint8_t i, bool positive) {
   if (i >= STEPPER_COUNT || !alive[i]) return false;
+  TmcLock bus;
   if (dirKnown[i] && dirPos[i] == positive) return true;   // already there
 
   if (!writeShaft(i, JCFG[i].invert ^ (!positive))) {
@@ -170,13 +242,25 @@ void TmcBus::report(Print& out, uint8_t i) {
     out.printf("# %s driver offline (addr %u)\n", JCFG[i].name, JPIN[i].tmcAddr);
     return;
   }
+  TmcLock bus;
   TMC2209Stepper& t = *drv[i];
+  const Health h = health(i);
   const uint32_t status = t.DRV_STATUS();
   const uint8_t  cs     = t.cs_actual();
   const uint16_t chipUs = tmcReadMicrosteps(t);
 
   out.printf("# %s addr=%u version=0x%02X ifcnt=%u gstat=0x%02X\n",
              JCFG[i].name, JPIN[i].tmcAddr, t.version(), t.IFCNT(), t.GSTAT());
+  out.printf("#   direction writes=%lu verify_fails=%lu bus_busy=%lu lost=%s%d"
+             "  (lost: writes the chip never got, since the last report)\n",
+             (unsigned long)h.dirWrites, (unsigned long)h.verifyFails,
+             (unsigned long)h.busyRetries, h.lost < 0 ? "?" : "", h.lost < 0 ? 0 : h.lost);
+  const uint32_t ioin = t.IOIN();
+  if (!t.CRCerror)
+    out.printf("#   dir_pin=%d shaft=%d  (direction = dir_pin XOR shaft; %s)\n",
+               (int)((ioin >> 9) & 1u), readShaftBit(i),
+               StepperJoint::dirGpio(i) >= 0 ? "steered by the DIR pin"
+                                             : "steered by shaft, dir_pin must stay 0");
   out.printf("#   current set=%umA now=%umA cs=%u hold=%.2f\n",
              JCFG[i].runCurrent_mA, t.cs2rms(cs), cs, JCFG[i].holdFactor);
   out.printf("#   microsteps chip=%u (mres=%u) cfg=%u %s\n",
@@ -196,6 +280,7 @@ void TmcBus::report(Print& out, uint8_t i) {
 
 void TmcBus::reportBrief(Print& out, uint8_t i) {
   if (i >= STEPPER_COUNT || !drv[i] || !alive[i]) return;
+  TmcLock bus;
   TMC2209Stepper& t = *drv[i];
   out.printf("%s cs=%u sg=%u tstep=%lu otpw=%d ot=%d ",
              JCFG[i].name, t.cs_actual(), t.SG_RESULT(),
@@ -218,6 +303,7 @@ static uint8_t tmcCrc(const uint8_t* d, uint8_t len) {
 
 static int busShoot(const uint8_t* tx, uint8_t txLen,
                     uint8_t* rx, uint8_t rxMax, uint32_t windowMs) {
+  TmcLock bus;
   while (TMC_PORT.available()) TMC_PORT.read();
   TMC_PORT.write(tx, txLen);
   TMC_PORT.flush();

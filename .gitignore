@@ -33,6 +33,10 @@ jlcpcb/
 # --- local-only ----------------------------------------------------------------
 .env
 *.local.*
+# Self-signed certificate + private key for the Quest page (control.py --quest).
+host/.cert/
+# Teleop recordings (control.py writes one per run).
+host/logs/
 # Vendor datasheets are copyrighted; they stay on disk and are linked from
 # docs/datasheets.md instead of being redistributed.
 hardware/datasheets/

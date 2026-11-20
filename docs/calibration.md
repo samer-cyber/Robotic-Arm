@@ -15,9 +15,9 @@ reduction is the **roller count**, not the lobe count.
 | J2 shoulder | "20:1" | 21 | **21** | 20 (4.8 % short) |
 | J3 elbow | "15:1" | 16 | **16** | 15 (6.3 % short) |
 
-Firmware 1.3.0 has the right defaults, but your **saved** settings live in the
-ESP32's flash and survive a reflash. On the arm as of 2026-11-07 they still say
-15/20/15. Fix them:
+Firmware 1.3.0 has the right defaults, but **saved** settings live in the
+ESP32's flash and survive a reflash. On the arm they were set to 16/21/16 and
+saved on 2026-11-07. If `config J1` ever shows 15/20/15 again, fix them:
 
 ```
 set J1 gear 16
@@ -42,7 +42,10 @@ reports.
    `"sign": -1` for J2 in [`description/arm.json`](../description/arm.json) and
    reload the twin page (the IK picks the change up on its own). Repeat for
    every joint. Signs only describe how the motor was wired and bolted;
-   nothing else changes.
+   nothing else changes. Once a joint's sign and zero agree with the twin,
+   set its `"checked": true` there too. The Quest teleop only follows your
+   hand's rotation once J4-J6 are checked; until then it ignores that setting
+   and moves the gripper with J1-J3 alone.
 3. If you would rather keep a different firmware zero (say, folded), put the
    difference in `offset` instead of re-teaching.
 

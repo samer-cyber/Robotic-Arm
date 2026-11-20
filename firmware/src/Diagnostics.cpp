@@ -88,11 +88,14 @@ static void diagJoint(Print& out, uint8_t i) {
                 "move comes out a fraction of its true size");
     return;
   }
-  TMC2209Stepper& t = *tmcBus.chip(i);
-  out.printf("< driver=online version=0x%02X current_now=%umA otpw=%d ot=%d "
-             "openload_a=%d openload_b=%d\n",
-             t.version(), t.cs2rms(t.cs_actual()), (int)t.otpw(), (int)t.ot(),
-             (int)t.ola(), (int)t.olb());
+  {
+    TmcLock bus;
+    TMC2209Stepper& t = *tmcBus.chip(i);
+    out.printf("< driver=online version=0x%02X current_now=%umA otpw=%d ot=%d "
+               "openload_a=%d openload_b=%d\n",
+               t.version(), t.cs2rms(t.cs_actual()), (int)t.otpw(), (int)t.ot(),
+               (int)t.ola(), (int)t.olb());
+  }
 
   if (!arm.isEnabled()) {
     out.println("# motors are de-energised, so nothing will turn. run: enable 1");
@@ -124,6 +127,9 @@ static void diagJoint(Print& out, uint8_t i) {
   // Two independent things have to be true, and the old version of this test
   // only checked one of them. It reported "UART direction control works" off
   // a correctly flipped shaft bit while the joint had emitted zero steps.
+  // Joints with a DIR pin keep a fixed shaft bit; only the steps tell there.
+  const bool pinDir = StepperJoint::dirGpio(i) >= 0;
+  if (pinDir) { shaftSeen[0] = 0; shaftSeen[1] = 1; }
   const bool shaftOk = (shaftSeen[0] >= 0) && (shaftSeen[1] >= 0) &&
                        (shaftSeen[0] != shaftSeen[1]);
   const bool stepsOk = (stepsMoved[0] > 0) && (stepsMoved[1] < 0);
@@ -135,6 +141,8 @@ static void diagJoint(Print& out, uint8_t i) {
   } else if (!shaftOk) {
     out.println("# !! the shaft bit did not change between the two directions. "
                 "The UART write is not reaching the driver.");
+  } else if (pinDir) {
+    out.printf("# direction is the DIR pin on GPIO%d (shaft bit fixed).\n", StepperJoint::dirGpio(i));
   } else {
     out.printf("# shaft bit flipped %d -> %d as asked: the UART reached the driver.\n",
                shaftSeen[0], shaftSeen[1]);
@@ -190,6 +198,7 @@ static void diagSkip(Print& out, uint8_t i, float deg, int cycles, float feed) {
       while (jt->isMoving() && millis() - t0 < 30000) { arm.poll(); delay(1); }
     }
     if (i < STEPPER_COUNT && tmcBus.online(i)) {
+      TmcLock bus;
       TMC2209Stepper& t = *tmcBus.chip(i);
       if (t.otpw() || t.ot()) {
         out.printf("< cycle=%d OVERTEMP otpw=%d ot=%d - stopping\n",
@@ -226,6 +235,51 @@ void Protocol::cmdDiag(int argc, char** argv) {
     const int a = parseJoint(argv[2]);
     if (a < 0) { replyErr(E_BAD_JOINT, argv[2]); return; }
     diagUnits(*s, (uint8_t)a);
+    replyOk();
+    return;
+  }
+  // diag dirpin: are the DIR lines really dead? Drive each old DIR GPIO HIGH
+  // then LOW and ask every driver (IOIN bit 9) what it sees on its DIR pin.
+  // No steps are sent, nothing moves. A line whose driver follows it works;
+  // the table also shows if the GPIO-to-driver wiring is not 32/22/27.
+  if (ieq(argv[1], "dirpin")) {
+    // default: the J1/J2/J3 lines 32/22/27; `diag dirpin 33 22 27` tests others
+    uint8_t G[3] = {32, 33, 0};
+    for (int k = 0; k < 3 && k + 2 < argc; k++) G[k] = (uint8_t)atoi(argv[k + 2]);
+    auto dirs = [&](char* buf) {
+      for (uint8_t i = 0; i < STEPPER_COUNT; i++) {
+        int v = -1;
+        if (tmcBus.online(i)) {
+          TmcLock bus;
+          const uint32_t io = tmcBus.chip(i)->IOIN();
+          if (!tmcBus.chip(i)->CRCerror) v = (int)((io >> 9) & 1u);
+        }
+        buf[i] = v < 0 ? '?' : (char)('0' + v);
+      }
+      buf[STEPPER_COUNT] = 0;
+    };
+    if (arm.isMoving()) { replyErr(E_BAD_VALUE, "stop the arm first"); return; }
+    char lo[8], hi[8];
+    s->println("# gpio -> what J1 J2 J3 read on DIR, with that gpio LOW / HIGH");
+    for (uint8_t k = 0; k < 3; k++) {
+      bool live = false;
+      for (uint8_t i = 0; i < STEPPER_COUNT; i++) if (StepperJoint::dirGpio(i) == G[k]) live = true;
+      if (live) { s->printf("< gpio%u skipped: it is a live DIR line now (diag joint tests it)\n", G[k]); continue; }
+      if (G[k] == 0) continue;                       // no third pin given
+      if (pinOwner(-1, G[k]) >= 0 || pinUnusableReason(G[k]) || G[k] >= 34) {
+        s->printf("< gpio%u skipped: used by a joint, unsafe, or input-only\n", G[k]); continue; }
+      pinMode(G[k], OUTPUT);
+      digitalWrite(G[k], LOW);  delay(5); dirs(lo);
+      digitalWrite(G[k], HIGH); delay(5); dirs(hi);
+      digitalWrite(G[k], LOW);
+      int follows = -1;
+      for (uint8_t i = 0; i < STEPPER_COUNT; i++) if (lo[i] == '0' && hi[i] == '1') follows = i;
+      s->printf("< gpio%u low=%s high=%s -> %s\n", G[k], lo, hi,
+                follows < 0 ? "no driver follows it (line dead, or not wired)"
+                            : (follows == k ? "works" : "works, but drives another joint"));
+      if (follows >= 0 && follows != k) s->printf("#   it reaches J%d, not J%d\n", follows + 1, k + 1);
+    }
+    s->println("# every line is LOW again");
     replyOk();
     return;
   }

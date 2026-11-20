@@ -112,6 +112,7 @@ void Protocol::dispatch(int argc, char** argv) {
   if (ieq(c, "move"))                 { cmdMove(argc, argv, false); return; }
   if (ieq(c, "jog"))                  { cmdMove(argc, argv, true);  return; }
   if (ieq(c, "goto"))                 { cmdMoveAll(argc, argv); return; }
+  if (ieq(c, "follow"))               { cmdMoveAll(argc, argv, true); return; }
   if (ieq(c, "teach"))                { cmdTeach(argc, argv); return; }
   if (ieq(c, "driver") || ieq(c, "probe") || ieq(c, "bus")) { cmdDriver(argc, argv); return; }
   if (ieq(c, "diag"))                 { cmdDiag(argc, argv); return; }
@@ -162,7 +163,10 @@ void Protocol::cmdHelp() {
   s->println("#  enable <0|1>               energise the motors");
   s->println("#  move <joint> <deg> [feed]  absolute, feed 0..1");
   s->println("#  jog  <joint> <deg> [feed]  relative");
-  s->println("#  goto <d1..d6> [feed]       all joints, arriving together");
+  s->println("#  goto <d1..d7> [feed]       all joints, arriving together");
+  s->println("#  follow <d1..d7> [feed]     each joint at its own full ramp: streaming");
+  s->println("#     (7 values = J1..J6 and GRIP; '-' leaves one alone. Fewer than 7");
+  s->println("#      plus a feed reads the feed as the next joint - send all 7)");
   s->println("#  teach <joint|all> <deg>    redefine position, no motion");
   s->println("#  stop | estop | estop clear");
   s->println("# --- gripper (continuous-rotation servo on a tendon spool) ---");
@@ -406,7 +410,13 @@ void Protocol::cmdMove(int argc, char** argv, bool relative) {
   replyOk();
 }
 
-void Protocol::cmdMoveAll(int argc, char** argv) {
+// goto: every joint is slowed so they all arrive together - right for a pose,
+// wrong for a stream. A short move gets a proportionally smaller speed AND
+// acceleration, so targets streamed 10 times a second are chased at a crawl
+// and the arm keeps going long after the hand stopped (2026-11-07 teleop:
+// up to 50 degrees behind). follow: each joint re-targets with its own full
+// ramp (scaled by feed), which is what tracking something live needs.
+void Protocol::cmdMoveAll(int argc, char** argv, bool follow) {
   float targets[JOINT_COUNT];
   for (uint8_t i = 0; i < JOINT_COUNT; i++) targets[i] = NAN;
 
@@ -416,10 +426,12 @@ void Protocol::cmdMoveAll(int argc, char** argv) {
     targets[n++] = atof(argv[i]);
   }
   const float feed = (argc > 1 + n) ? atof(argv[1 + n]) : 1.0f;
-  if (n == 0) { replyErr(E_SYNTAX, "goto <d1> .. <dN> [feed]"); return; }
+  if (n == 0) { replyErr(E_SYNTAX, follow ? "follow <d1> .. <dN> [feed]"
+                                           : "goto <d1> .. <dN> [feed]"); return; }
 
   uint8_t blame = 0xFF;
-  const ErrCode e = arm.moveAll(targets, feed, &blame);
+  const ErrCode e = follow ? arm.followAll(targets, feed, &blame)
+                           : arm.moveAll(targets, feed, &blame);
   if (e != E_OK) {
     replyErr(e, blame < JOINT_COUNT ? moveHint(e, blame, targets[blame])
                                     : "no joint named");

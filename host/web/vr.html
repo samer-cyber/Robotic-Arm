@@ -1,0 +1,408 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Arm VR twin</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<!--
+  The arm in VR. Open in the Quest browser at https://<pc>:8443/vr (control.py
+  prints it). A full-size copy of the arm, drawn from the CAD and posed from
+  the real joint angles, stands in front of you in passthrough. Pinch the blue
+  ball on its tip and drag it: the laptop solves for the real arm and sends
+  it (Teleop.track_to in armlink/teleop.py). The target is a point in the
+  arm's own frame, so nothing depends on how your hand moves or which way
+  you face.
+-->
+<style>
+:root{--bg:#101319;--panel:#191d26;--line:#2a2f3c;--fg:#e7eaf0;--dim:#8c94a6;
+      --accent:#5aa9e6;--good:#4ade80;--warn:#fbbf24;--bad:#f87171}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);
+     font:16px/1.5 ui-sans-serif,system-ui,Segoe UI,Roboto,sans-serif}
+main{max-width:760px;margin:0 auto;padding:28px 20px 40px}
+h1{font-size:26px;margin:0 0 6px}
+p{color:var(--dim);margin:0 0 14px}
+a{color:var(--accent)}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px;margin-top:16px}
+.card h2{font-size:13px;text-transform:uppercase;letter-spacing:.09em;color:var(--dim);margin:0 0 12px}
+button{background:#242935;color:var(--fg);border:1px solid var(--line);border-radius:10px;
+       padding:14px 22px;font-size:16px;cursor:pointer}
+button.p{background:var(--accent);border-color:var(--accent);color:#06121d;font-weight:700}
+button:disabled{opacity:.45;cursor:default}
+.row{display:grid;grid-template-columns:200px 1fr;gap:10px;align-items:center;margin-bottom:12px}
+.row label{color:var(--dim);font-size:13px}
+select,input[type=number]{background:#0c0f14;color:var(--fg);border:1px solid var(--line);
+  border-radius:8px;padding:9px 10px;font-size:16px;width:100%}
+.ok{color:var(--good)}.warn{color:var(--warn)}.bad{color:var(--bad)}
+ul{margin:0;padding-left:20px;color:var(--dim)}
+li{margin-bottom:6px}
+b{color:var(--fg);font-weight:600}
+@media(max-width:560px){.row{grid-template-columns:1fr}}
+</style>
+<script type="importmap">
+{"imports":{
+  "three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+}}
+</script>
+</head><body>
+<main>
+  <h1>Arm twin in VR</h1>
+  <p>A full-size copy of the arm in front of you. Drag the ball on its tip; the real arm follows.</p>
+
+  <button id="ready" title="elbow bent, tool about 30 cm out and 33 cm up">Ready pose</button>
+  <button id="go" class="p" disabled>Start</button>
+  <span id="xrnote" style="margin-left:12px;color:var(--dim)"></span>
+
+  <div class="card">
+    <h2>Status</h2>
+    <div id="status">loading the arm…</div>
+  </div>
+
+  <div class="card">
+    <h2>How</h2>
+    <ul>
+      <li><b>Ready pose first</b> (motors enabled on the panel). It will not start from a straight arm.</li>
+      <li><b>Start</b>: the grey arm appears in front of you, posed like the real one and turned the
+          same way (it leans away from you when J2 goes +).</li>
+      <li><b>Pinch the blue ball</b> on its tip, with either hand, and drag it. The real arm follows.
+          Let go and it stops.</li>
+      <li><b>Pinch the ring at its base</b> to move the whole twin; twist your wrist while pinching
+          to turn it. Stand it on the real arm to check they match.</li>
+      <li>The ball is <span class="ok">green</span> while the arm follows, <span class="warn">amber</span>
+          past its reach (the small amber dot is the nearest point it can reach), <span class="bad">red</span>
+          when the arm refused.</li>
+    </ul>
+  </div>
+
+  <div class="card">
+    <h2>Settings</h2>
+    <div class="row"><label for="feed">Speed (feed, 0.05-1)</label>
+      <input id="feed" type="number" min="0.05" max="1" step="0.05" value="0.6"></div>
+    <div class="row"><label for="side">Where you stand: with J1 at 0, J2 going + leans the arm</label>
+      <select id="side">
+        <option value="0">away from me</option>
+        <option value="180">towards me</option>
+        <option value="90">to my right</option>
+        <option value="-90">to my left</option></select></div>
+    <p style="margin:0;font-size:13px">Only turns the twin so it faces the way the real arm does;
+      the arm follows the ball either way.</p>
+  </div>
+  <p style="margin-top:16px"><a href="/">Hand mode</a></p>
+</main>
+
+<script type="module">
+const $ = (id) => document.getElementById(id);
+const KEY = (() => {
+  const k = new URLSearchParams(location.search).get('k');
+  try {
+    if (k) localStorage.setItem('arm-key', k);
+    return k || localStorage.getItem('arm-key') || '';
+  } catch (e) { return k || ''; }
+})();
+
+// ---------------------------------------------------------------- settings --
+const STORE = 'arm-vr-1', FIELDS = ['feed', 'side'];
+try {
+  const saved = JSON.parse(localStorage.getItem(STORE) || '{}');
+  for (const f of FIELDS) if (saved[f] !== undefined) $(f).value = saved[f];
+} catch (e) {}
+for (const f of FIELDS) $(f).addEventListener('change', () => {
+  try { localStorage.setItem(STORE, JSON.stringify(Object.fromEntries(FIELDS.map((x) => [x, $(x).value])))); } catch (e) {}
+});
+const feed = () => Math.min(1, Math.max(0.05, +$('feed').value || 0.6));
+
+// --------------------------------------------------------------- the link --
+async function post(body) {
+  try {
+    const r = await fetch('/api', { method: 'POST', body: JSON.stringify(body),
+      headers: { 'Content-Type': 'application/json', 'X-Arm-Key': KEY } });
+    const j = await r.json();
+    if (r.status === 403) j.ok = false;
+    return j;
+  } catch (e) {
+    return { ok: false, status: 'no connection', detail: 'is control.py still running?' };
+  }
+}
+let lastStatus = 'idle';
+function show(j) {
+  lastStatus = j.status || (j.ok ? 'ok' : 'error');
+  const cls = /following|engaged|holding|connected|ready pose|loaded/.test(lastStatus) ? 'ok'
+    : /reach|straight|moving/.test(lastStatus) ? 'warn'
+    : /refus|wrong|no connection|error|failed/.test(lastStatus) ? 'bad' : '';
+  $('status').innerHTML = `<span class="${cls}">${lastStatus}</span>` +
+    (j.detail ? ` <span style="color:var(--dim)">- ${j.detail}</span>` : '');
+}
+$('ready').onclick = async () => {
+  show({ status: 'moving to the ready pose', detail: 'motors must be enabled on the panel' });
+  show(await post({ action: 'teleop_ready', feed: feed() }));
+};
+
+// ------------------------------------------------------------- the arm ---
+let THREE, spec, geoms;
+let live = null;                 // the twin on screen: { pivots, tcp }
+
+function buildArm(parent, mat) {
+  const arm = { pivots: [], tcp: null };
+  const root = new THREE.Group();
+  const linkFrame = { [spec.links[0].name]: root };
+  const posOf = { [spec.links[0].name]: [0, 0, 0] };
+  for (const j of spec.joints) posOf[j.child] = j.position;
+  for (const j of spec.joints) {
+    const pivot = new THREE.Group();
+    const p = j.position, pp = posOf[j.parent];
+    pivot.position.set(p[0] - pp[0], p[1] - pp[1], p[2] - pp[2]);
+    pivot.userData.axis = new THREE.Vector3(...j.axis).normalize();
+    linkFrame[j.parent].add(pivot);
+    linkFrame[j.child] = pivot;
+    arm.pivots.push(pivot);
+  }
+  for (const l of spec.links) linkFrame[l.name].add(new THREE.Mesh(geoms[l.name], mat));
+  arm.tcp = new THREE.Group();
+  const t = spec.tcp.position, tp = posOf[spec.tcp.parent];
+  arm.tcp.position.set(t[0] - tp[0], t[1] - tp[1], t[2] - tp[2]);
+  linkFrame[spec.tcp.parent].add(arm.tcp);
+  parent.add(root);
+  return arm;
+}
+function setPose(arm, qDeg) {
+  arm.pivots.forEach((pv, i) =>
+    pv.quaternion.setFromAxisAngle(pv.userData.axis, THREE.MathUtils.degToRad(qDeg[i] || 0)));
+}
+const fwToModel = (fw) => spec.joints.map((j) => {
+  const m = spec.firmware_map[j.name] || { sign: 1, offset: 0 };
+  return m.sign * (fw[j.name] ?? 0) + m.offset;
+});
+// Which way the model leans for firmware J2 + (same idea as lean_heading in
+// teleop.py): +x when J2's sign is +1, -x when it is -1.
+const leanYaw = () => ((spec.firmware_map.J2 || { sign: 1 }).sign >= 0 ? 0 : Math.PI);
+
+let qLive = null, moving = false;
+async function poll() {
+  try {
+    const st = await (await fetch('/api/state')).json();
+    const fw = {}; st.joints.forEach((j) => { fw[j.name] = j.pos; });
+    qLive = fwToModel(fw);
+    moving = !!st.moving;
+    if (live) setPose(live, qLive);
+  } catch (e) {}
+  setTimeout(poll, 120);
+}
+
+// ------------------------------------------------------------------ start --
+async function init() {
+  if (!window.isSecureContext) {
+    $('xrnote').textContent = 'WebXR needs https or localhost: open the link control.py printed.';
+  }
+  try {
+    THREE = await import('three');
+    const { STLLoader } = await import('three/addons/loaders/STLLoader.js');
+    spec = await (await fetch('/description/arm.json')).json();
+    const loader = new STLLoader();
+    geoms = {};
+    await Promise.all(spec.links.map(async (l) => {
+      const g = await loader.loadAsync(`/description/meshes/${l.name}.stl`);
+      g.computeVertexNormals();
+      geoms[l.name] = g;
+    }));
+  } catch (e) {
+    show({ ok: false, status: 'could not load the arm', detail: String(e.message || e) });
+    return;
+  }
+  poll();
+  const j = await post({ action: 'twin', grab: false });
+  show(j.status === 'wrong key' ? j : { status: 'arm loaded', detail: 'connected - Ready pose, then Start' });
+  if (!navigator.xr) { $('xrnote').textContent = 'No WebXR here. Open this page in the Quest browser.'; return; }
+  const ar = await navigator.xr.isSessionSupported('immersive-ar').catch(() => false);
+  const vr = ar ? false : await navigator.xr.isSessionSupported('immersive-vr').catch(() => false);
+  if (!ar && !vr) { $('xrnote').textContent = 'This device cannot start an immersive session.'; return; }
+  $('xrnote').textContent = ar ? 'passthrough' : 'VR (no passthrough here)';
+  $('go').disabled = false;
+  // Disabled the moment it is pressed: entering VR takes a second, and a
+  // second press used to build a second, hidden twin that took over the
+  // updates - the visible twin froze and the ball sat on the hidden one's tip.
+  $('go').onclick = () => {
+    if ($('go').disabled) return;
+    $('go').disabled = true;
+    start(ar ? 'immersive-ar' : 'immersive-vr').catch((e) => {
+      show({ ok: false, status: 'could not start XR', detail: String(e.message || e) });
+      $('go').disabled = false;
+    });
+  };
+}
+
+// Pinch with hysteresis, so a pinch held at the threshold does not chatter.
+const pinched = (was, d) => (d == null ? false : d < 0.018 ? true : d > 0.035 ? false : was);
+
+async function start(mode) {
+  const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+  renderer.setClearColor(0x000000, mode === 'immersive-ar' ? 0 : 1);
+  renderer.xr.enabled = true;
+  renderer.xr.setReferenceSpaceType('local');
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera();
+  scene.add(new THREE.HemisphereLight(0xdfe8f5, 0x2a2420, 1.2));
+  const sun = new THREE.DirectionalLight(0xffffff, 1.4); sun.position.set(1, 2, 1); scene.add(sun);
+
+  // placer: where the twin stands (XR space, metres, yaw about +y).
+  // armFrame: the arm's own frame inside it - Z up, millimetres.
+  const placer = new THREE.Group();
+  const armFrame = new THREE.Group();
+  armFrame.rotation.x = -Math.PI / 2;          // arm +z -> XR +y
+  armFrame.scale.setScalar(0.001);             // mm -> m
+  placer.add(armFrame);
+  scene.add(placer);
+  placer.visible = false;
+  const arm = buildArm(armFrame, new THREE.MeshStandardMaterial({ color: 0x9aa4b2, metalness: 0.15, roughness: 0.55 }));
+  if (qLive) setPose(arm, qLive);
+
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(0.075, 0.006, 10, 40),
+    new THREE.MeshBasicMaterial({ color: 0x8c94a6 }));
+  ring.rotation.x = Math.PI / 2;
+  placer.add(ring);
+  const ball = new THREE.Mesh(new THREE.SphereGeometry(0.018, 24, 16),
+    new THREE.MeshBasicMaterial({ color: 0x5aa9e6, transparent: true, opacity: 0.9 }));
+  ball.visible = false;
+  scene.add(ball);
+  const reachDot = new THREE.Mesh(new THREE.SphereGeometry(8, 16, 12),     // mm, in armFrame
+    new THREE.MeshBasicMaterial({ color: 0xfbbf24 }));
+  reachDot.visible = false;
+  armFrame.add(reachDot);
+  const tips = [0, 1].map(() => {
+    const m = new THREE.Mesh(new THREE.SphereGeometry(0.006, 12, 8),
+      new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.8 }));
+    m.visible = false; scene.add(m); return m;
+  });
+
+  const session = await navigator.xr.requestSession(mode, { optionalFeatures: ['hand-tracking'] });
+  await renderer.xr.setSession(session);
+  live = arm;                       // only now: this is the twin on screen
+  window.vrDebug = { ball, live: arm, placer, armFrame, scene };   // for tests and the console
+
+  const hands = { left: { pinch: false }, right: { pinch: false } };
+  let grab = null;               // { kind: 'ball'|'base', hand, offset, yaw0, rot0 }
+  let placed = false, inflight = false, wasGrabbing = false, sendTimer = null;
+  const v = new THREE.Vector3(), w = new THREE.Vector3();
+
+  function place(frame, ref) {
+    const pose = frame.getViewerPose(ref);
+    if (!pose) return false;
+    const p = pose.transform.position, o = pose.transform.orientation;
+    const f = new THREE.Vector3(0, 0, -1).applyQuaternion(new THREE.Quaternion(o.x, o.y, o.z, o.w));
+    f.y = 0;
+    if (f.lengthSq() < 1e-6) f.set(0, 0, -1);
+    f.normalize();
+    placer.position.set(p.x + f.x * 0.35, p.y - 0.7, p.z + f.z * 0.35);
+    // turn the twin so its J2+ lean points where the setting says, from where you stand
+    const away = Math.atan2(-f.z, f.x);                  // rotation.y that points +x along f
+    placer.rotation.y = away - THREE.MathUtils.degToRad(+$('side').value) + leanYaw();
+    placer.visible = true;
+    ball.visible = true;
+    return true;
+  }
+  const handYaw = (h) => Math.atan2(-h.dir.z, h.dir.x);
+
+  renderer.setAnimationLoop((time, frame) => {
+    if (frame) {
+      const ref = renderer.xr.getReferenceSpace();
+      if (!placed) placed = place(frame, ref);
+      // hands: pinch point, pinch state and which way the hand points
+      const seen = new Set();
+      for (const src of frame.session.inputSources) {
+        if (!src.hand || !hands[src.handedness]) continue;
+        const get = (n) => frame.getJointPose(src.hand.get(n), ref);
+        const a = get('thumb-tip'), b = get('index-finger-tip');
+        if (!a || !b) continue;
+        const h = hands[src.handedness];
+        const pa = a.transform.position, pb = b.transform.position;
+        h.pt = new THREE.Vector3((pa.x + pb.x) / 2, (pa.y + pb.y) / 2, (pa.z + pb.z) / 2);
+        const wr = get('wrist'), mid = get('middle-finger-phalanx-proximal');
+        if (wr && mid) {
+          const m1 = mid.transform.position, w1 = wr.transform.position;
+          h.dir = new THREE.Vector3(m1.x - w1.x, 0, m1.z - w1.z);
+        }
+        const was = h.pinch;
+        h.pinch = pinched(was, Math.hypot(pa.x - pb.x, pa.y - pb.y, pa.z - pb.z));
+        h.started = h.pinch && !was;
+        seen.add(src.handedness);
+      }
+      ['left', 'right'].forEach((k, i) => {
+        const h = hands[k];
+        if (!seen.has(k)) { h.pinch = false; h.started = false; h.pt = null; }
+        tips[i].visible = !!h.pt;
+        if (h.pt) { tips[i].position.copy(h.pt); tips[i].material.color.set(h.pinch ? 0x5aa9e6 : 0xffffff); }
+      });
+
+      // the ball rests on the twin's tip whenever it is not held
+      scene.updateMatrixWorld(true);
+      if (!(grab && grab.kind === 'ball')) arm.tcp.getWorldPosition(ball.position);
+
+      // start / hold / end a grab
+      if (grab && !(hands[grab.hand].pinch && hands[grab.hand].pt)) grab = null;
+      if (!grab) {
+        for (const k of ['right', 'left']) {
+          const h = hands[k];
+          if (!h.started || !h.pt) continue;
+          if (h.pt.distanceTo(ball.position) < 0.06) {
+            grab = { kind: 'ball', hand: k, offset: ball.position.clone().sub(h.pt) };
+          } else if (h.pt.distanceTo(ring.getWorldPosition(v)) < 0.09) {
+            grab = { kind: 'base', hand: k, offset: placer.position.clone().sub(h.pt),
+                     yaw0: h.dir ? handYaw(h) : 0, rot0: placer.rotation.y };
+          }
+          if (grab) break;
+        }
+      }
+      if (grab && grab.kind === 'ball') ball.position.copy(hands[grab.hand].pt).add(grab.offset);
+      else if (grab && grab.kind === 'base') {
+        // move with the pinch, turn with the wrist
+        const h = hands[grab.hand];
+        placer.position.copy(h.pt).add(grab.offset);
+        if (h.dir) placer.rotation.y = grab.rot0 + (handYaw(h) - grab.yaw0);
+      }
+      ball.material.color.set(
+        grab && grab.kind === 'ball'
+          ? (/reach/.test(lastStatus) ? 0xfbbf24 : /refus|straight|moving|no connection/.test(lastStatus) ? 0xf87171 : 0x4ade80)
+          : 0x5aa9e6);
+      ring.material.color.set(grab && grab.kind === 'base' ? 0x5aa9e6 : 0x8c94a6);
+    }
+    renderer.render(scene, camera);
+  });
+
+  // About 20 times a second while the ball is held: where it is, in the
+  // arm's frame (mm). One "let go" when it is released. The panel moves the
+  // arm by how far the ball has moved since the grab, so a ball that was not
+  // exactly on the tip cannot make the arm jump.
+  sendTimer = setInterval(async () => {
+    if (inflight) return;
+    const holding = !!(grab && grab.kind === 'ball');
+    if (!holding && !wasGrabbing) return;
+    inflight = true;
+    let j;
+    if (holding) {
+      armFrame.updateMatrixWorld(true);
+      const p = armFrame.worldToLocal(w.copy(ball.position));
+      j = await post({ action: 'twin', grab: true, target_mm: [p.x, p.y, p.z], cfg: { feed: feed() } });
+      if (j && Array.isArray(j.target_mm)) {
+        reachDot.position.set(...j.target_mm);
+        reachDot.visible = /reach/.test(j.status || '');
+      }
+    } else {
+      j = await post({ action: 'twin', grab: false });
+      reachDot.visible = false;
+    }
+    wasGrabbing = holding;
+    inflight = false;
+    if (j) show(j);
+  }, 50);
+
+  session.addEventListener('end', async () => {
+    clearInterval(sendTimer);
+    renderer.setAnimationLoop(null);
+    if (live === arm) live = null;
+    while (inflight) await new Promise((r) => setTimeout(r, 20));
+    show(await post({ action: 'twin', grab: false }));
+    $('go').disabled = false;
+  });
+}
+
+init();
+</script>
+</body></html>

@@ -154,7 +154,8 @@ class ArmModel:
     def ik(self, target_pos: Sequence[float], target_rot: Optional[np.ndarray] = None,
            seed: Optional[Sequence[float]] = None, *, tol_mm: float = 1.0,
            tol_deg: float = 1.0, max_iter: int = 150, restarts: int = 6,
-           rot_weight_mm_per_rad: float = 120.0, rng_seed: int = 1) -> IKSolution:
+           rot_weight_mm_per_rad: float = 120.0, rng_seed: int = 1,
+           locked: Optional[Sequence[bool]] = None) -> IKSolution:
         """Damped least squares, joint limits enforced every step.
 
         Position only when target_rot is None - the six joints then have
@@ -162,16 +163,22 @@ class ArmModel:
         pose) gives the smallest motion that gets there, which is what you
         want when dragging a target around.
 
+        `locked` holds joints at their seed value - a joint that is not built
+        or not running must not be part of the answer, or the solution only
+        works for an arm that does not exist.
+
         Restarts from random poses only if the seeded attempt fails.
         """
         target_pos = np.asarray(target_pos, float)
         seed = np.zeros(self.n) if seed is None else np.clip(np.asarray(seed, float), self.lo, self.hi)
+        lock = np.zeros(self.n, bool) if locked is None else np.asarray(locked, bool)
         rng = np.random.default_rng(rng_seed)
         best: Optional[IKSolution] = None
-        starts = [seed] + [rng.uniform(self.lo, self.hi) for _ in range(restarts)]
+        starts = [seed] + [np.where(lock, seed, rng.uniform(self.lo, self.hi))
+                           for _ in range(restarts)]
         for attempt, q0 in enumerate(starts):
             sol = self._solve(target_pos, target_rot, q0, tol_mm, tol_deg, max_iter,
-                              rot_weight_mm_per_rad)
+                              rot_weight_mm_per_rad, lock)
             if best is None or self._score(sol) < self._score(best):
                 best = sol
             if sol.ok:
@@ -183,11 +190,83 @@ class ArmModel:
                            + " away - outside the workspace or blocked by joint limits")
         return best
 
+    def track(self, q_deg: Sequence[float], target_pos: Sequence[float],
+              target_rot: Optional[np.ndarray] = None, *, locked: Optional[Sequence[bool]] = None,
+              iters: int = 6, max_change_deg: float = 6.0,
+              rot_weight_mm_per_rad: float = 60.0, lam: float = 8.0,
+              limits: Optional[tuple] = None):
+        """A few damped least-squares steps from q towards a target, for
+        following something that keeps moving (a tracked hand).
+
+        Unlike ik() this never searches: no joint moves more than
+        `max_change_deg` per call, so the arm heads for the target as fast as
+        the cap allows and cannot jump to a far-away solution of the same pose.
+
+        Every step it keeps makes the error smaller; one that would not is
+        thrown away and tried again with more damping. So a target it cannot
+        reach is approached and then held, never rocked around. (The version
+        before this one took four full steps and squashed the sum into the cap;
+        with the target out of reach that alternated between two poses, every
+        sample, 6 degrees apart - the shaking in the 2026-11-07 recordings.)
+
+        `limits` = (lo, hi) in model degrees narrows the joint ranges for this
+        call; a joint already outside them may stay put but not go further.
+        Returns (q_deg, pos_err_mm, rot_err_deg).
+        """
+        p_t = np.asarray(target_pos, float)
+        q0 = np.radians(np.clip(np.asarray(q_deg, float), self.lo, self.hi))
+        lo_d, hi_d = (self.lo, self.hi) if limits is None else limits
+        lo = np.minimum(np.radians(np.maximum(lo_d, self.lo)), q0)
+        hi = np.maximum(np.radians(np.minimum(hi_d, self.hi)), q0)
+        cap = math.radians(max_change_deg)
+        lock = np.zeros(self.n, bool) if locked is None else np.asarray(locked, bool)
+        w = rot_weight_mm_per_rad
+
+        def where(q):
+            f = self.fk(np.degrees(q))
+            e_p = p_t - f.tcp[:3, 3]
+            e_r = None if target_rot is None else rot_error(target_rot, f.tcp[:3, :3])
+            cost = float(e_p @ e_p) + (0.0 if e_r is None else float(w * w * (e_r @ e_r)))
+            return f, e_p, e_r, cost
+
+        q = q0.copy()
+        f, e_p, e_r, cost = where(q)
+        mu = lam
+        for _ in range(iters):
+            J = self.jacobian(f)
+            if e_r is not None:
+                e = np.concatenate([e_p, w * e_r])
+                J[3:] *= w
+            else:
+                e, J = e_p, J[:3]
+            J[:, lock] = 0.0
+            dq = J.T @ np.linalg.solve(J @ J.T + (mu ** 2) * np.eye(J.shape[0]), e)
+            step = np.clip(q + dq, lo, hi) - q
+            # Fit the step into what is left of this call's budget, scaled as a
+            # whole: clipping joints one by one bends the path (a move ahead
+            # turns into a dip).
+            s, used = 1.0, q - q0
+            for i in np.flatnonzero(np.abs(step) > 1e-12):
+                room = (cap - used[i]) if step[i] > 0 else (-cap - used[i])
+                s = min(s, room / step[i])
+            if s <= 1e-6:
+                break                              # budget spent
+            trial = where(q + s * step)
+            if trial[3] < cost:
+                q = q + s * step
+                f, e_p, e_r, cost = trial
+                mu = max(lam, mu * 0.5)
+            else:
+                mu *= 3.0                          # too bold: damp harder, try again
+        pe = float(np.linalg.norm(e_p))
+        re = 0.0 if e_r is None else math.degrees(float(np.linalg.norm(e_r)))
+        return np.degrees(q), pe, re
+
     @staticmethod
     def _score(s: IKSolution) -> float:
         return s.pos_err_mm + s.rot_err_deg
 
-    def _solve(self, p_t, R_t, q0, tol_mm, tol_deg, max_iter, w) -> IKSolution:
+    def _solve(self, p_t, R_t, q0, tol_mm, tol_deg, max_iter, w, lock=None) -> IKSolution:
         lo, hi = np.radians(self.lo), np.radians(self.hi)
         q = np.radians(q0)
         lam = 8.0
@@ -208,6 +287,8 @@ class ArmModel:
                 re = 0.0
                 e = e_p
                 J = self.jacobian(f)[:3]
+            if lock is not None and lock.any():
+                J[:, lock] = 0.0            # a zero column never gets a step
             if pe <= tol_mm and re <= tol_deg:
                 break
             JJt = J @ J.T + (lam ** 2) * np.eye(J.shape[0])
