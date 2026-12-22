@@ -1,7 +1,7 @@
 # Robot description
 
 The arm's geometry in one place, used by the 3D twin, the IK
-(`host/armlink/kinematics.py`) and anything that reads URDF (ROS 2, MuJoCo,
+(`software/armlink/kinematics.py`) and anything that reads URDF (ROS 2, MuJoCo,
 PyBullet, online URDF viewers).
 
 | File | |
@@ -17,13 +17,17 @@ PyBullet, online URDF viewers).
 - Zero pose = the CAD pose, arm straight up. Every position in `arm.json` is in
   world coordinates in that pose, and every link frame is world-aligned there.
 - Kinematic chain: J1 yaw, J2 / J3 / J4 pitch, J5 roll, J6 pitch.
-  J2→J3 = J3→J4 = 130 mm. The wrist axes sit on the servo splines, which are
-  offset 10 mm from the servo bodies, so the wrist is not spherical. The IK is
-  numeric and does not care.
+  J2→J3 = 130 mm, J3→J4 = 140 mm. The wrist axes sit on the servo splines, which
+  are offset 10 mm from the servo bodies, so the wrist is not spherical. The IK
+  is numeric and does not care.
+- `as_built` in `arm.json` holds the placement of parts that do not really sit
+  where the CAD draws them. Today that is the wrist: the CAD puts it on the
+  middle of the J4 servo instead of on its shaft, 10 mm lower than it is.
 - `firmware_map` turns firmware angles into model angles
   (`model = sign * firmware + offset`). The signs are unverified until someone
   jogs each joint with the twin open; see [docs/calibration.md](../docs/calibration.md).
-- The hand is not in the CAD, so `tcp` is an estimate.
+- The arm ends at the J6 horn (link `tool`). `tcp` is a placeholder until you
+  mount a gripper: add its mesh and mass to `tool` and measure the tip.
 
 ## Regenerate after a CAD change
 

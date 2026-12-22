@@ -1,0 +1,25 @@
+{
+  "_note": "The clearances that fitted on the printer below. For another printer: change them, then run gearbox-generator/discs.py. All lengths in mm.",
+  "printer": "Bambu Lab A1 Mini",
+  "material": "PLA",
+  "recorded": "2026-12-22",
+
+  "fits": {
+    "disc_bore":  0.10,
+    "journal":    0.05,
+    "big_seat":   0.06,
+    "motor_bore": 0.27,
+    "out_hole":   0.00
+  },
+
+  "discs": {
+    "J1": {"rollers": 16, "profile_clearance": -0.08, "screw_shank": 3.9, "rim_fillet": 0.75,
+           "z": {"a": 6.0, "b": 13.5},
+           "head_pocket": {"screw_head": 6.88, "depth": 4.0}},
+    "J2": {"rollers": 21, "profile_clearance": -0.07, "screw_shank": 4.0, "rim_fillet": 0.60,
+           "z": {"a": 7.5, "b": 14.8},
+           "out_hole": 0.25},
+    "J3": {"rollers": 16, "profile_clearance":  0.00, "screw_shank": 4.0, "rim_fillet": 0.60,
+           "z": {"a": 7.5, "b": 14.8}}
+  }
+}

@@ -35,8 +35,8 @@ STEPPER_KP = 1000.0                             # N.m/rad at the output
 SERVO_NM, SERVO_KP, SERVO_ARMATURE = 1.0, 20.0, 0.002
 
 # --- placeholder gripper -----------------------------------------------------
-# The real hand is a third-party tendon hand that is not in the CAD. Until it
-# is measured, a parallel gripper stands in, centred on arm.json's tool point.
+# The arm ends at the J6 servo horn; the gripper is yours to choose. A simple
+# parallel gripper stands in here, centred on arm.json's tool point.
 FINGER_OPEN, FINGER_CLOSED = 0.035, 0.005       # finger centre offset, m
 CUBE = 0.03                                     # cube edge, m
 
@@ -138,6 +138,10 @@ def build() -> str:
             t = [(a - b) / 1000.0 for a, b in zip(tcp["position"], origin[link])]
             w(f'{ind}  <site name="tcp" pos="{f(*t)}" size="0.006" rgba="0.1 0.5 1 1" group="4"/>')
             palm_z = t[2] - 0.045
+            # bracket from the J6 horn up to the palm, on the horn's side of the tool
+            by = t[1] + 0.0125
+            w(f'{ind}  <geom name="bracket" type="box" size="0.012 0.002 {f((palm_z + 0.012) / 2)}" '
+              f'pos="{f(t[0], by, (palm_z - 0.012) / 2)}" material="placeholder" mass="0.02" contype="2" conaffinity="0"/>')
             w(f'{ind}  <geom name="palm" type="box" size="0.03 0.014 0.006" pos="{f(t[0], t[1], palm_z)}" '
               f'material="placeholder" mass="0.05" contype="2" conaffinity="0"/>')
             w(f'{ind}  <camera name="wrist" pos="{f(t[0], t[1] + 0.03, palm_z - 0.01)}" xyaxes="1 0 0 0 -1 0" fovy="75"/>')

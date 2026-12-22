@@ -3,38 +3,46 @@
 Small steps, each one ending in something that works and is worth a short
 video. Nothing here needs a new PCB.
 
-## Where it stands (2026-11-07)
+## Where it stands (2026-12-22)
 
-- Six axes built: three steppers through printed cycloidal boxes, three hobby
-  servos, and a tendon hand on a continuous-rotation servo.
-- Firmware 1.3.0: joint-space control over USB serial, gripper verbs, and the
-  correct gear ratios (16 / 21 / 16).
+- Six axes built: three steppers through printed cycloidal boxes (16 / 21 /
+  16) and three hobby servos. The arm ends at the J6 servo horn; the
+  third-party hand of the first videos is retired.
+- Firmware 1.4: joint-space control over USB serial, per-driver health checks,
+  J2/J3 steering by DIR pin and J1 over UART.
 - A **digital twin** from the CAD, 6-DOF IK, and click-and-drag control
-  (`host/control.py` then `/twin`).
-- **Quest 3 hand teleop** (`control.py`), tested against the simulator,
-  not yet on the motors.
-- The September vision demo reached the object but landed offset. Likely
-  causes, biggest first: gear ratios 5-6 % off; J2's disc B fouling its ring
-  (see [gearbox notes](gearbox.md)); an approximate camera transform; the old
-  180 mm geometry.
+  (`software/control.py` then `/twin`).
+- **Quest 3 teleop works on the real arm**: hand following and the VR twin.
+- Weak spots: backlash in the hobby-servo wrist, no true joint angles (open-loop
+  steppers, zero = wherever the arm was at power-up), and J1's single bearing.
+  The gearbox clearances are settled: [as-built.json](../hardware/mechanical/as-built.json).
 
-## Next: the arm does what it is told
+## The plan, in order
 
-1. **Check signs and zero in the twin.** Firmware 1.3.0 is flashed and the
-   ratios are saved (2026-11-07); [calibration.md](calibration.md) step 2 is
-   what is left. About 15 minutes.
-2. **Reprint J2's disc B** from the v7 generator (21 rollers). It is the one
-   part in the arm that interferes in CAD.
-3. **Calibrate the gripper** (calibration.md step 3) and measure the tool point.
-4. **Repeatability test**: send the same pose 20 times and mark the fingertip.
-   That spread is the accuracy floor for everything below.
+1. **Release v1**: the print files, parts list and [build guide](build-guide.md)
+   are done. Left: clean CAD, a STEP export, photos ([release-v1.md](release-v1.md)).
+2. **MuJoCo simulation**: first version done ([simulation/](../simulation)),
+   built from `description/` and behind the same protocol as the real arm, so
+   the panel, twin and VR page drive either one. Next: real masses, backlash,
+   camera poses.
+3. **v1.5 upgrade, about 100 EUR**: a magnetic encoder (MT6701 / AS5600) on
+   each stepper joint's output for true angles and the same zero every day,
+   and Feetech STS3215 bus servos for J4-J6 and the gripper (position
+   feedback, far less slop, supported by LeRobot).
+4. **Tests that keep it working**: [testing.md](testing.md) lists what exists
+   and what to build: pytest, simulation checks, firmware unit tests, CI, a
+   bench script.
+5. **Learning from demonstrations** (below): record teleop in the LeRobot
+   format, train ACT, then fine-tune SmolVLA.
 
-## Now: teleoperation with the Quest 3 (built, tested in simulation)
+Each step ends in something that runs. Nothing here needs a new PCB.
+
+## Teleoperation with the Quest 3 (works on the arm)
 
 A page in the Quest browser reads hand tracking (WebXR), and the arm's hand
 follows your palm; pinch closes the gripper. No app, no Unity, no install:
-`python control.py`, open the printed link on the headset once and bookmark it. How to use
-it is in [host/README.md](../host/README.md#quest-3-teleop).
+`python software/control.py`, open the printed link on the headset once and bookmark
+it. How to use it is in [software/README.md](../software/README.md#quest-3-teleop).
 
 - Clutch: the arm only follows while you pinch your other hand, so you can
   reposition your hand without dragging the arm along.
@@ -42,8 +50,8 @@ it is in [host/README.md](../host/README.md#quest-3-teleop).
   the rest are dropped; the arm chases the latest target.
 - Your eyes close the loop. No camera needed for this step.
 
-Next on hardware: run it with the motors connected, position only first,
-then with the wrist once J4-J6 run.
+Next: follow hand rotation too, once J4-J6 signs are checked
+([calibration.md](calibration.md) step 2).
 
 ## Later: learning from demonstrations (the VLA path)
 
@@ -67,8 +75,6 @@ and any VLA used zero-shot on a custom arm without fine-tuning.
 - **LLM on top.** Claude plans ("tidy the desk"), the learned policies do the
   moving. Or, without training, Claude plus an open-vocabulary detector plus
   OAK depth plus IK. This one needs the camera calibration to be good.
-- **MuJoCo** simulation from the same URDF, for testing policies without the
-  arm.
 - **ROS 2 / MoveIt 2** if you want collision-aware planning. The URDF is ready
   for it.
 
@@ -80,7 +86,7 @@ and any VLA used zero-shot on a custom arm without fine-tuning.
 | AS5600 / MT6701 magnetic encoder on each stepper joint's output | Catches lost steps and gives true joint angles. The joint-node PCB already plans an MT6701 | ~3 EUR each |
 | Feetech STS3215 bus servos for J4-J6 + gripper | Position and load feedback, one daisy-chained UART, natively supported by LeRobot. The gripper gets a real angle and a current limit | ~15-20 EUR each |
 | Wrist camera (any small USB cam) | Imitation-learning policies work far better with a wrist view plus a scene view | ~15 EUR |
-| Two-bearing gearbox on J1 and J2 | The one-bearing drums are the source of the wobble | bearings |
+| Two-bearing gearbox on J1 | J2 and J3 already have it; the one-bearing drum is the source of the wobble | a bearing |
 | 24 V motor supply | More speed headroom for the steppers (TMC2209 takes up to 28 V) | - |
 
 On the MCU: the ESP32 is not the bottleneck. When you outgrow it, build the

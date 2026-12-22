@@ -42,35 +42,42 @@ from the version history.
    `description/tools/fusion_export` already accepts both the old and the new
    names.
 
-4. **Optional: fix the five timeline warnings.** `Sketch1`, `Sketch46` and
+4. **Raise the wrist by 10 mm.** `Body 5` is drawn on the middle of the J4 servo,
+   but it turns on the servo's shaft, 10 mm further out. In the Browser,
+   Ctrl-click *Body 5*, *Body 6* and *Body 7* > press **M** (Move/Copy) > *Move
+   Type* **Translate** > **Z Distance 10 mm** > **OK**, then **Capture
+   Position** if Fusion asks. Check with Inspect > Measure: the J4 horn pocket
+   should be at z = 388.65 and the J6 one at z = 498.65. The robot model already
+   assumes this and stays right either way.
+
+5. **Optional: fix the five timeline warnings.** `Sketch1`, `Sketch46` and
    `Sketch47` lost their sketch planes: right-click > **Redefine Sketch
    Plane** and pick the face again. `CopyPasteBodies15` and `16` lost their
    source body and now keep their shape from the cache. If the parts look
    right, leave them for v1: they only matter if you edit what comes before
    them in the timeline.
 
-5. **Re-add the generator script.** It moved to
+6. **Re-add the generator script.** It moved to
    `hardware/mechanical/gearbox-generator/CycloidalJoint`. **Utilities >
    Add-Ins > Scripts and Add-Ins**, **+** next to *My Scripts*, pick the new
    folder, and remove the old entry.
 
-6. **Save** with the description "v1 release candidate", and say so.
+7. **Save** with the description "v1 release candidate", and say so.
 
-## 2. Export (Claude, from that saved version)
+## 2. Export (from that saved version)
 
 - [ ] STEP of the whole arm: `hardware/mechanical/step/robotic-arm-v1.step`.
-- [ ] STL per printed part, named like the current files, replacing
-      `hardware/mechanical/stl/` (this also brings back `links/upper-arm.stl`).
+- [x] STL per printed part. The links match v29 and the discs match
+      `as-built.json` (22 December 2026).
 - [ ] `description/`: meshes and URDF regenerated from the same version
       (`fusion_export`, then `build_description.py`), so the twin and the
       simulation match v1.
 
 ## 3. Write it down
 
-- [ ] Bill of materials: bearings, screws, motors, drivers, servos, power,
-      read from the CAD where it can be.
-- [ ] Print settings per part (material, layer height, infill, orientation).
-- [ ] Assembly guide with photos, one section per joint.
+- [x] Bill of materials, fits and print orientation: [build-guide.md](build-guide.md).
+- [ ] Slicer settings per part, next time they are printed.
+- [x] Assembly guide, one section per joint. **Photos are still missing.**
 - [ ] A short clip for the README: a compressed VR-teleop clip from
       `media/raw/`.
 

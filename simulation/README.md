@@ -51,7 +51,7 @@ plain `--simulate` is still the old kinematic simulator that needs no MuJoCo.
 | Steppers (J1-J3) | stiff position servos with a torque limit from the 17HS4401S data at 1.2 A, 70 % gearbox efficiency (a guess), rotor inertia reflected through the ratio |
 | Servos (J4-J6) | soft position servos, 1 N.m: they sag about 0.7° holding the wrist, roughly like the real ones |
 | Backlash, printed-part flex, skipped steps | **not modelled** yet |
-| Hand | **placeholder** parallel gripper at the tool point: the real tendon hand is not in the CAD |
+| Gripper | **placeholder** parallel gripper at the tool point: the arm ends at the J6 horn |
 | Cameras | `scene`, `overhead` and `wrist` are placed by eye, not where the real cameras are |
 | Motors off | the simulated arm holds still; a real unpowered arm can sag |
 
@@ -70,8 +70,7 @@ would read.
    damping and friction per joint.
 4. Calibrate the real cameras (a ChArUco board for the lens, AprilTags for the
    pose) and put them at the same poses here.
-5. Model the real hand from measurements, as its own joints coupled by one
-   tendon actuator.
+5. Replace the placeholder with the gripper you mount, from its own CAD.
 
 ## Files
 

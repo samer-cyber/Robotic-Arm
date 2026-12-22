@@ -6,6 +6,8 @@ this folder holds what comes out of it, plus the electronics.
 | Folder | |
 |---|---|
 | [`mechanical/stl/`](mechanical/stl) | print files, one folder per gearbox plus the links |
+| [`mechanical/as-built.json`](mechanical/as-built.json) | the clearances that fitted, and the printer they fitted on |
+| [`mechanical/j1-collar/`](mechanical/j1-collar) | clamp-on second support for J1, generated from one Python file. Not printed yet |
 | [`mechanical/gearbox-generator/`](mechanical/gearbox-generator) | Fusion 360 script: a complete cycloidal joint from one dialog (v7) |
 | [`mechanical/calculators/`](mechanical/calculators) | sizing spreadsheets: arm torques, gearbox pins and screws |
 | [`electronics/wiring/`](electronics/wiring) | as-built wiring schematic (KiCad 9 + PDF); the pin map is in [docs/wiring.md](../docs/wiring.md) |
@@ -26,17 +28,18 @@ gearbox folder holds only the loose parts.
 | [`gearbox-j1/`](mechanical/stl/gearbox-j1) | J1 base yaw, 16:1, one bearing | `disc-a` (with screw-head pockets), `disc-b`, `eccentric` |
 | [`gearbox-j2/`](mechanical/stl/gearbox-j2) | J2 shoulder, 21:1, two bearings | `disc-a`, `disc-b`, `eccentric`, `far-carrier` |
 | [`gearbox-j3/`](mechanical/stl/gearbox-j3) | J3 elbow, 16:1, two bearings | `disc-a`, `disc-b`, `eccentric`, `far-carrier` |
-| [`links/`](mechanical/stl/links) | the structure | `base`, `turret`, `forearm`, `wrist-pitch`, `wrist-roll`, `tool-mount` |
+| [`links/`](mechanical/stl/links) | the structure | `base`, `turret`, `upper-arm`, `forearm`, `wrist-pitch`, `wrist-roll`, and `tool-mount` (optional plate for the J6 horn) |
+| [`j1-collar/`](mechanical/stl/j1-collar) | J1, optional | `collar-left`, `collar-right`, `spacer-6x`, and the STEP file |
 
-- **`links/upper-arm.stl` is missing on purpose.** The old file was the
-  upper arm from before J2-J3 became 130 mm; it is in
-  [`archive/old-prints/`](../archive/old-prints). A fresh one comes with the
-  v1 export from the CAD ([docs/release-v1.md](../docs/release-v1.md)).
-- J2 and J3 have the near-zero-clearance discs exported on 2 Dec 2026. J1 has
-  the set from 7 Nov: if you reprint J1, export its discs again.
-- Every gearbox needs bearings, screws and a NEMA 17 besides the printed
-  parts. The bill of materials comes with v1.
-- The hand is a third-party design and is not included.
+- **How to print and assemble them, and the parts to buy:**
+  [docs/build-guide.md](../docs/build-guide.md).
+- **The discs match [`as-built.json`](mechanical/as-built.json).** Check it, or
+  make a set for your printer, with
+  [`gearbox-generator/discs.py`](mechanical/gearbox-generator/discs.py). No
+  Fusion needed.
+- The links match `Full arm (no PCB)` v29 in Fusion, compared by volume on
+  22 December 2026.
+- No gripper is included. The arm ends at the J6 servo horn.
 
 Names: lowercase, hyphens, no version numbers in file names. Git keeps the
 history, and the release tag says which CAD version a file came from.

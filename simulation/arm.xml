@@ -16,7 +16,7 @@
     <mesh name="forearm" file="forearm.stl" scale="0.001 0.001 0.001"/>
     <mesh name="wrist_pitch" file="wrist_pitch.stl" scale="0.001 0.001 0.001"/>
     <mesh name="wrist_roll" file="wrist_roll.stl" scale="0.001 0.001 0.001"/>
-    <mesh name="tool_mount" file="tool_mount.stl" scale="0.001 0.001 0.001"/>
+    <mesh name="tool" file="tool.stl" scale="0.001 0.001 0.001"/>
   </asset>
   <default>
     <default class="arm">
@@ -49,7 +49,7 @@
             <inertial pos="3.90796e-08 0.00196513 0.0595676" mass="0.45" fullinertia="0.001671 0.001703 0.0002361 2.47e-10 6.138e-10 4.822e-05"/>
             <joint name="J3" axis="0 1 0" range="-2.09440 2.09440" armature="0.001382"/>
             <geom name="forearm" mesh="forearm"/>
-            <body name="wrist_pitch" pos="0 0 0.13" childclass="arm">
+            <body name="wrist_pitch" pos="0 0 0.14" childclass="arm">
               <inertial pos="0.000587852 0.0470405 0.00308541" mass="0.1" fullinertia="4.499e-05 6.746e-05 5.399e-05 -4.385e-07 -3.466e-07 -1.371e-06"/>
               <joint name="J4" axis="0 1 0" range="-2.09440 2.09440" armature="0.002"/>
               <geom name="wrist_pitch" mesh="wrist_pitch"/>
@@ -57,18 +57,19 @@
                 <inertial pos="0.0103544 -0.00418236 0.0478018" mass="0.1" fullinertia="9.197e-05 0.0001209 5.238e-05 -1.483e-07 2.239e-07 1.62e-06"/>
                 <joint name="J5" axis="0 0 1" range="-2.09440 2.09440" armature="0.002"/>
                 <geom name="wrist_roll" mesh="wrist_roll"/>
-                <body name="tool_mount" pos="0.01 0 0.07505" childclass="arm">
-                  <inertial pos="0.00138481 -0.0353588 -0.0097078" mass="0.15" fullinertia="6.206e-05 7.622e-05 2.419e-05 6.944e-07 -1.931e-06 2.766e-06"/>
+                <body name="tool" pos="0.01 0 0.07505" childclass="arm">
+                  <inertial pos="2.67774e-19 -0.0285 -2.20519e-19" mass="0.15" fullinertia="5.585e-06 1.077e-05 5.585e-06 -6.475e-21 -2.599e-22 -4.199e-21"/>
                   <joint name="J6" axis="0 1 0" range="-2.09440 2.09440" armature="0.002"/>
-                  <geom name="tool_mount" mesh="tool_mount"/>
-                  <site name="tcp" pos="0.005 -0.045 0.11135" size="0.006" rgba="0.1 0.5 1 1" group="4"/>
-                  <geom name="palm" type="box" size="0.03 0.014 0.006" pos="0.005 -0.045 0.06635" material="placeholder" mass="0.05" contype="2" conaffinity="0"/>
-                  <camera name="wrist" pos="0.005 -0.015 0.05635" xyaxes="1 0 0 0 -1 0" fovy="75"/>
-                  <body name="finger_l" pos="0.005 -0.045 0.09935">
+                  <geom name="tool" mesh="tool"/>
+                  <site name="tcp" pos="0 -0.045 0.11135" size="0.006" rgba="0.1 0.5 1 1" group="4"/>
+                  <geom name="bracket" type="box" size="0.012 0.002 0.039175" pos="0 -0.0325 0.027175" material="placeholder" mass="0.02" contype="2" conaffinity="0"/>
+                  <geom name="palm" type="box" size="0.03 0.014 0.006" pos="0 -0.045 0.06635" material="placeholder" mass="0.05" contype="2" conaffinity="0"/>
+                  <camera name="wrist" pos="0 -0.015 0.05635" xyaxes="1 0 0 0 -1 0" fovy="75"/>
+                  <body name="finger_l" pos="0 -0.045 0.09935">
                     <joint name="finger_l" type="slide" axis="1 0 0" range="0.005 0.035" damping="2"/>
                     <geom type="box" size="0.005 0.009 0.024" material="placeholder" mass="0.01" contype="2" conaffinity="0" condim="4" friction="1.5 0.02 0.001"/>
                   </body>
-                  <body name="finger_r" pos="0.005 -0.045 0.09935">
+                  <body name="finger_r" pos="0 -0.045 0.09935">
                     <joint name="finger_r" type="slide" axis="-1 0 0" range="0.005 0.035" damping="2"/>
                     <geom type="box" size="0.005 0.009 0.024" material="placeholder" mass="0.01" contype="2" conaffinity="0" condim="4" friction="1.5 0.02 0.001"/>
                   </body>

@@ -3,7 +3,11 @@
 A six-axis arm built from scratch around 3D-printed cycloidal gearboxes. This
 repo has everything: the gearbox generator for Fusion 360, print files,
 ESP32 firmware, a browser control panel with a 3D digital twin and 6-DOF IK,
-the wiring schematic, and the September vision experiments.
+a MuJoCo simulation, the wiring schematic, and the September vision experiments.
+
+**Building one? Start with the [build guide](docs/build-guide.md).** It has the
+parts list, the clearances that really fitted, and what to check when something
+does not line up.
 
 ![the digital twin: grey is the real arm, blue is the IK preview](docs/img/twin.jpg)
 
@@ -17,11 +21,11 @@ More video and the story behind it: [samerhaddadin.me/work/robotic-arm](https://
 
 | | |
 |---|---|
-| Axes | J1 base yaw, J2 shoulder, J3 elbow, J4 wrist pitch, J5 wrist roll, J6 wrist pitch, plus a tendon hand |
+| Axes | J1 base yaw, J2 shoulder, J3 elbow, J4 wrist pitch, J5 wrist roll, J6 wrist pitch. Ends at the J6 servo horn, ready for your gripper |
 | J1-J3 | NEMA 17 (17HS4401S) + TMC2209 over UART, through printed **inverted cycloidal** boxes: **16:1, 21:1, 16:1** |
 | J4-J6 | MG996R / MG995, 270° hobby servos |
-| Hand | one continuous-rotation MG995 winding the tendons |
-| Links | J2→J3 130 mm, J3→J4 130 mm |
+| Printed on | Bambu Lab A1 Mini, PLA |
+| Links | J2→J3 130 mm, J3→J4 140 mm |
 | Controller | ESP32-WROOM-32, USB serial to a PC |
 | Camera | Luxonis OAK-D SR, overhead (used by the vision pipeline) |
 
@@ -32,14 +36,16 @@ turns the same way as the motor. See [docs/gearbox.md](docs/gearbox.md).
 
 ## Status
 
-- **Works:** all six joints move. Firmware 1.3.0 drives them, and the panel and
-  twin control them. IK reaches arbitrary poses in the twin.
-- **Fixed in this release, not yet checked on the arm:** gear ratios (the
-  firmware used 15/20/15), the gripper's open/close logic, and the 21-roller
-  disc B, which interferes with its ring in the CAD.
-  [docs/calibration.md](docs/calibration.md) is the 20-minute checklist.
-- **Next:** teleoperation from a Quest 3, then learning from demonstrations.
-  See the [roadmap](docs/roadmap.md).
+- **Works:** all six joints, firmware 1.4 over USB serial, the browser panel
+  and 3D twin with 6-DOF IK, and Quest 3 teleop on the real arm (hand
+  following and the VR twin, see [software/](software/README.md#quest-3-teleop)).
+- **Also works:** the [simulation](simulation) in MuJoCo, behind the same
+  protocol as the real arm.
+- **Weak spots:** hobby-servo wrist (backlash), no output encoders, and a base
+  joint on a single bearing that can rock. An untested
+  [clamp-on fix](docs/build-guide.md#5-optional-the-j1-collar) is included.
+- **Left for v1:** a cleaned-up CAD file and a STEP export
+  ([docs/release-v1.md](docs/release-v1.md)).
 
 ## Quick start
 
@@ -49,41 +55,37 @@ cd firmware && pio run -t upload
 
 # panel + twin, with or without the arm plugged in
 pip install pyserial numpy
-python host/control.py              # or: --simulate
+python software/control.py          # or: --simulate
 # open the printed URL, then "3D twin"
 ```
 
-The gearbox generator: [hardware/gearbox-generator](hardware/gearbox-generator).
+Print files and the gearbox generator: [hardware/](hardware).
 The wiring: [docs/wiring.md](docs/wiring.md).
+Printing and assembly: [docs/build-guide.md](docs/build-guide.md).
 
 ## Repository map
 
 | Folder | |
 |---|---|
-| [`firmware/`](firmware) | `arm-fw`: ESP32 joint controller, PlatformIO |
-| [`host/`](host) | `armlink` Python driver, kinematics, simulator, control panel, 3D twin |
-| [`description/`](description) | `arm.json`, link meshes from the CAD, generated URDF |
-| [`hardware/gearbox-generator/`](hardware/gearbox-generator) | Fusion 360 cycloidal joint generator v7 (+ the v6 scripts) |
-| [`hardware/stl/`](hardware/stl) | print files: arm links (`Body 1-7`) and gearbox parts |
-| [`hardware/electronics/wiring/`](hardware/electronics/wiring) | as-built wiring schematic (KiCad 9, PDF) |
-| [`hardware/electronics/can-stepper-node/`](hardware/electronics/can-stepper-node) | unfinished per-joint CAN driver board (ESP32-C3, TMC2209, MT6701) |
-| [`hardware/calculators/`](hardware/calculators) | sizing spreadsheets |
-| [`ros2/`](ros2) | September 3-DOF vision pipeline, ROS 2 Jazzy on WSL (legacy) |
-| [`docs/`](docs) | calibration, wiring, gearbox notes, roadmap |
-| [`archive/`](archive) | the first 3-DOF test rig firmware and superseded prints |
+| [`hardware/`](hardware) | everything you build: print files per gearbox and link, the gearbox generator, sizing sheets, wiring, the joint-node PCB |
+| [`firmware/`](firmware) | `arm-fw`: the ESP32 joint controller (PlatformIO) |
+| [`software/`](software) | runs on the PC: `armlink` driver, kinematics, simulated controller, control panel, 3D twin, Quest 3 teleop |
+| [`description/`](description) | the robot model everything shares: `arm.json`, link meshes from the CAD, generated URDF |
+| [`simulation/`](simulation) | the arm in MuJoCo, driven through the same protocol as the real one |
+| [`docs/`](docs) | build, wiring, calibration, testing, roadmap, release checklist |
+| [`media/`](media) | photos and short clips (raw footage stays local in `media/raw/`) |
+| [`archive/`](archive) | superseded work: the first test rig, old prints, the September ROS 2 pipeline |
 
-`Body N` in `hardware/stl/arm` is the Fusion body name: 1 base, 2 turret
-(J1 drum + J2 motor), 3 upper arm (J2 + J3 drums), 4 forearm (J3 motor + J4
-servo), 5-7 wrist.
+Tests live next to what they test; [docs/testing.md](docs/testing.md) lists them.
 
 ## License
 
-- Software (`firmware/`, `host/`, `ros2/`, `description/tools/`, generator
-  scripts): [MIT](LICENSE)
+- Software (`firmware/`, `software/`, `description/tools/`, the generator
+  scripts, code in `archive/`): [MIT](LICENSE)
 - Hardware (CAD, STL, KiCad, `description/` meshes):
   [CERN-OHL-P-2.0](LICENSE-HARDWARE)
 
-The hand on the end was a gift from a friend, who bought it online. Its
-designer is unknown, so it is not part of this repo.
+The hand in the older videos is a third-party design whose designer is unknown,
+so its files are not here. Any gripper that bolts to an MG995 servo horn works.
 
 Built by [Samer Haddadin](https://samerhaddadin.me).

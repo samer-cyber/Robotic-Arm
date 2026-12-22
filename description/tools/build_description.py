@@ -17,7 +17,8 @@ Writes
 Why the transforms: a body exported from an occurrence comes out in its
 component's coordinates, not the assembly's. The forearm and wrist were moved
 70 mm down when the upper arm shrank from 200 to 130 mm, so skipping this step
-puts them in mid-air.
+puts them in mid-air. arm.json's `as_built` then overrides the placement of the
+parts that do not sit where the CAD draws them.
 """
 from __future__ import annotations
 
@@ -77,8 +78,23 @@ def mass_props(tris: np.ndarray):
     return abs(vol), com, inertia * np.sign(vol)
 
 
+def disc_mesh(at, axis, radius: float, height: float, n: int = 48) -> np.ndarray:
+    """A plain cylinder: stands in for hardware that is not printed."""
+    axis = np.asarray(axis, float) / np.linalg.norm(axis)
+    u = np.cross(axis, [1.0, 0.0, 0.0] if abs(axis[0]) < 0.9 else [0.0, 0.0, 1.0])
+    u /= np.linalg.norm(u)
+    v = np.cross(axis, u)
+    t = np.linspace(0, 2 * np.pi, n, endpoint=False)
+    ring = np.asarray(at, float) + radius * (np.outer(np.cos(t), u) + np.outer(np.sin(t), v))
+    lo, hi = ring - axis * height / 2, ring + axis * height / 2
+    lo2, hi2 = np.roll(lo, -1, axis=0), np.roll(hi, -1, axis=0)
+    c0, c1 = np.broadcast_to(lo.mean(0), lo.shape), np.broadcast_to(hi.mean(0), hi.shape)
+    return np.concatenate([np.stack(f, 1) for f in
+                           ((lo, lo2, hi2), (lo, hi2, hi), (c0, lo2, lo), (c1, hi, hi2))])
+
+
 def main() -> int:
-    spec = json.loads((ROOT / "arm.json").read_text())
+    spec = json.loads((ROOT / "arm.json").read_text(encoding="utf-8"))
     xforms = json.loads((RAW / "transforms.json").read_text())
     joints = {j["child"]: j for j in spec["joints"]}
     MESHES.mkdir(exist_ok=True)
@@ -91,8 +107,16 @@ def main() -> int:
         for part in link["meshes"]:
             tris = read_stl(RAW / f"{part}.stl")
             M = np.array(xforms[part]["matrix"], dtype=float).reshape(4, 4)
+            real = spec.get("as_built", {}).get(part)
+            if real is not None:
+                shift = np.array(real, float) - M[:3, 3]
+                if np.abs(shift).max() > 1e-6:
+                    print(f"{part}: moved {np.round(shift, 2)} mm from the CAD placement (arm.json as_built)")
+                M[:3, 3] = real
             pts = tris.reshape(-1, 3) @ M[:3, :3].T + M[:3, 3]
             parts.append((pts - origin).reshape(-1, 3, 3))
+        for d in link.get("discs", []):
+            parts.append(disc_mesh(np.array(d["at"], float) - origin, d["axis"], d["radius"], d["height"]))
         merged = np.concatenate(parts)
         write_stl(MESHES / f"{name}.stl", merged)
         vol, com, I = mass_props(merged)

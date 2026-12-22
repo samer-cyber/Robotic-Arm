@@ -38,11 +38,11 @@
     <visual><geometry><mesh filename="meshes/wrist_roll.stl" scale="0.001 0.001 0.001"/></geometry><material name="printed"/></visual>
     <collision><geometry><mesh filename="meshes/wrist_roll.stl" scale="0.001 0.001 0.001"/></geometry></collision>
   </link>
-  <link name="tool_mount">
-    <inertial><origin xyz="0.00138481 -0.0353588 -0.0097078" rpy="0 0 0"/><mass value="0.1500"/>
-      <inertia ixx="6.206e-05" ixy="6.944e-07" ixz="-1.931e-06" iyy="7.622e-05" iyz="2.766e-06" izz="2.419e-05"/></inertial>
-    <visual><geometry><mesh filename="meshes/tool_mount.stl" scale="0.001 0.001 0.001"/></geometry><material name="printed"/></visual>
-    <collision><geometry><mesh filename="meshes/tool_mount.stl" scale="0.001 0.001 0.001"/></geometry></collision>
+  <link name="tool">
+    <inertial><origin xyz="2.67774e-19 -0.0285 -2.20519e-19" rpy="0 0 0"/><mass value="0.1500"/>
+      <inertia ixx="5.585e-06" ixy="-6.475e-21" ixz="-2.599e-22" iyy="1.077e-05" iyz="-4.199e-21" izz="5.585e-06"/></inertial>
+    <visual><geometry><mesh filename="meshes/tool.stl" scale="0.001 0.001 0.001"/></geometry><material name="printed"/></visual>
+    <collision><geometry><mesh filename="meshes/tool.stl" scale="0.001 0.001 0.001"/></geometry></collision>
   </link>
   <joint name="J1" type="revolute">
     <parent link="base_link"/><child link="turret"/>
@@ -61,7 +61,7 @@
   </joint>
   <joint name="J4" type="revolute">
     <parent link="forearm"/><child link="wrist_pitch"/>
-    <origin xyz="0 0 0.13" rpy="0 0 0"/><axis xyz="0 1 0"/>
+    <origin xyz="0 0 0.14" rpy="0 0 0"/><axis xyz="0 1 0"/>
     <limit lower="-2.0944" upper="2.0944" effort="1.2" velocity="1.0"/>
   </joint>
   <joint name="J5" type="revolute">
@@ -70,13 +70,13 @@
     <limit lower="-2.0944" upper="2.0944" effort="1.2" velocity="1.0"/>
   </joint>
   <joint name="J6" type="revolute">
-    <parent link="wrist_roll"/><child link="tool_mount"/>
+    <parent link="wrist_roll"/><child link="tool"/>
     <origin xyz="0.01 0 0.07505" rpy="0 0 0"/><axis xyz="0 1 0"/>
     <limit lower="-2.0944" upper="2.0944" effort="1.2" velocity="1.0"/>
   </joint>
   <link name="tcp"/>
   <joint name="tcp_fixed" type="fixed">
-    <parent link="tool_mount"/><child link="tcp"/>
-    <origin xyz="0.005 -0.045 0.11135" rpy="0 0 0"/>
+    <parent link="tool"/><child link="tcp"/>
+    <origin xyz="0 -0.045 0.11135" rpy="0 0 0"/>
   </joint>
 </robot>

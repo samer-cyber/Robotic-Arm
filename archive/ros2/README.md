@@ -2,9 +2,9 @@
 > pipeline (keyword matching + colour blobs + closed-form 3-DOF IK). It predates
 > the wrist and the gear-ratio fix, and its geometry (`l1 = 180`, `l2 = 65`) and
 > angle convention (shoulder 0 = horizontal) no longer match the arm. The 6-DOF
-> model now lives in [`description/`](../description) and
-> [`host/armlink/kinematics.py`](../host/armlink/kinematics.py); see the
-> [roadmap](../docs/roadmap.md) for what replaces this. The camera setup notes
+> model now lives in [`description/`](../../description) and
+> [`software/armlink/kinematics.py`](../../software/armlink/kinematics.py); see the
+> [roadmap](../../docs/roadmap.md) for what replaces this. The camera setup notes
 > below (OAK-D SR, usbipd, depth alignment) are still accurate.
 
 # 3-DOF VLA pipeline — ROS 2 Jazzy on WSL 2

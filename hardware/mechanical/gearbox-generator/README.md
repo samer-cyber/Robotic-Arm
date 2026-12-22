@@ -5,7 +5,7 @@ link, the motor-side carrier your NEMA motor bolts to, both cycloidal discs,
 the eccentric, and reference bearings, screws and motor so you can see the
 fits. You only join the drum to whatever you are building.
 
-![inside a generated 16:1 joint](../../docs/img/gearbox-v7-inside.png)
+![inside a generated 16:1 joint](../../../docs/img/gearbox-v7-inside.png)
 
 ## Install and run
 
@@ -70,6 +70,25 @@ they describe your printer, not the gearbox:
 The **profile clearance** is in the dialog instead. It shapes every point of
 the disc spline, so it needs a re-run.
 
+The defaults above are starting points. What fitted on the arm (Bambu Lab A1
+Mini, PLA) is in [`as-built.json`](../as-built.json): disc bore 0.10, journal
+0.05, big seat 0.06, motor bore 0.27, output holes 0.00, and a profile
+clearance of -0.08 on J1, -0.07 on J2 and 0.00 on J3.
+
+## Discs without Fusion
+
+The clearance usually takes a few test prints to find, so
+[`discs.py`](discs.py) writes the discs as STL directly (it needs only numpy):
+
+```bash
+python discs.py J3 --clearance 0.05 --out trial/   # a trial pair
+python discs.py                                    # all six, from as-built.json
+python discs.py --check                            # do the files match as-built.json?
+```
+
+Against discs exported from Fusion with the same numbers, volume agrees within
+0.06 % and outer size within 0.005 mm.
+
 ## Two v6 bugs that v7 fixes
 
 **Disc B with an odd roller count.** v6 drew disc B as disc A turned 180°.
@@ -90,7 +109,7 @@ bearing goes on from its own end.
 ## Check the maths without Fusion
 
 ```bash
-python hardware/gearbox-generator/CycloidalJoint/cyclo_core.py
+python hardware/mechanical/gearbox-generator/CycloidalJoint/cyclo_core.py
 ```
 
 Prints the derived geometry and checks for five configurations (16:1, 21:1,
@@ -103,4 +122,5 @@ one bearing, NEMA 23, a small NEMA 14 joint), including the ones it refuses.
 | `CycloidalJoint/CycloidalJoint.py` | the dialog |
 | `CycloidalJoint/cyclo_core.py` | presets, derived geometry, validation, disc profile. No Fusion |
 | `CycloidalJoint/cyclo_build.py` | draws a plan in Fusion |
+| `discs.py` | the discs as STL, straight from `cyclo_core`. Also checks the print files |
 | `legacy-v6/` | the previous script-constants generators (classic layout), kept for reference |

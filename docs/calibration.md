@@ -2,7 +2,7 @@
 
 Five checks, in order. The first two fix most of the "it reaches the object but
 misses by a bit" problem. Everything is typed into the control panel's console
-(`python host/control.py`) or any serial monitor at 115200 baud.
+(`python software/control.py`) or any serial monitor at 115200 baud.
 
 ## 1. Gear ratios (do this first)
 
@@ -84,14 +84,14 @@ afterwards. A positional or feedback servo (STS3215) removes the guessing; see t
 
 ## 4. Tool point
 
-`tcp.position` in `arm.json` is a guess (the hand is not in the CAD). Jog to
+`tcp.position` in `arm.json` is a placeholder, 111 mm past J6. Jog to
 touch a known point, such as the desk at a measured spot, compare it with the
 twin's "arm tool point" readout, and correct it. IK aims this point, so every
 millimetre here shows up at the fingertips.
 
 ## 5. Camera to arm (only for vision)
 
-See [`ros2/README.md`](../ros2/README.md) for the overhead OAK-D SR setup and
+See [`archive/ros2/README.md`](../archive/ros2/README.md) for the overhead OAK-D SR setup and
 `calibrate_extrinsics`. That pipeline predates the wrist and still uses the old
 3-DOF geometry, so redo steps 1-4 first. A camera calibrated against an arm
 with wrong gear ratios bakes the ratio error into the camera transform.

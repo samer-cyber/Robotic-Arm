@@ -14,9 +14,12 @@ live next to what they test; this page is the index. Three kinds:
 | Check | Command | Proves |
 |---|---|---|
 | Gearbox maths | `python hardware/mechanical/gearbox-generator/CycloidalJoint/cyclo_core.py` | five configurations plan as expected, and both discs clear every roller for 11-25 rollers (exits 1 if one interferes) |
+| Print files | `python hardware/mechanical/gearbox-generator/discs.py --check` | every disc STL was cut with the clearances in `as-built.json` |
 | Kinematics | `cd software && python -m armlink.kinematics` | FK/IK self-test against `description/arm.json` |
 | Teleop maths | `cd software && python -m armlink.teleop` | hand/VR targets turn into safe joint targets: reach, joint ranges, speed caps |
 | Panel without hardware | `python software/control.py --simulate` | the panel, twin and Quest pages serve and drive the simulated controller |
+| Simulation model | `simulation/.venv/Scripts/python simulation/check.py` | the MuJoCo tool point matches `armlink` FK for 300 random poses, and the arm holds the Ready pose under gravity |
+| Simulation end to end | `simulation/.venv/Scripts/python simulation/demo_pick.py --headless` | `armlink` commands go through the firmware protocol into MuJoCo and pick up a cube |
 | Firmware builds | `cd firmware && pio run` | it compiles |
 | Wiring schematic | `kicad-cli sch erc hardware/electronics/wiring/arm-wiring.kicad_sch` | no electrical rule errors |
 
@@ -71,8 +74,8 @@ it. Note what fit, so the next gearbox starts from known numbers.
 
 1. `software/tests/` with pytest: the protocol against the simulated
    controller, an FK/IK round trip, the teleop limits. Fast, no hardware.
-2. `simulation/tests/`: the MuJoCo model loads, and its tool point matches
-   `software/armlink/kinematics.py` within 1 mm for random poses.
+2. Simulation: done as scripts (`simulation/check.py`, `demo_pick.py
+   --headless`); they move into the test runner with step 1.
 3. `firmware/test/`: PlatformIO native tests for the logic that needs no chip
    (command parsing, angle/step conversion, ratios).
 4. CI on GitHub: the automatic checks above on every push.
