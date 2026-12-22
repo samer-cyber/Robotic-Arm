@@ -11,7 +11,7 @@
 //  degrees to motion, respect limits, and never lie about what it did.
 // ===========================================================================
 #define FW_NAME        "arm-fw"
-#define FW_VERSION     "1.4.0"
+#define FW_VERSION     "1.4.1"
 #define PROTO_VERSION  1
 
 #define JOINT_COUNT    7      // J1..J6 + the gripper

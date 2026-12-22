@@ -4,6 +4,7 @@
     python control.py                 # auto-detect the port
     python control.py --port COM7
     python control.py --simulate      # no hardware needed
+    ../simulation/.venv/Scripts/python control.py --simulate mujoco   # MuJoCo physics + viewer
     python control.py --no-quest      # skip the Quest 3 page (served over Wi-Fi by default)
     python control.py --list
 
@@ -57,7 +58,7 @@ def _round(v, nd=4):
 
 class TeleopRecorder:
     """Every Quest sample, what the teleop made of it and what the arm was
-    sent, one JSON object per line, in host/logs/teleop-<date>-<time>.jsonl.
+    sent, one JSON object per line, in software/logs/teleop-<date>-<time>.jsonl.
     Plus one line a second on the console while the Quest is sending.
 
     Read a recording with:  python tools/teleop_report.py   (newest file)
@@ -341,7 +342,8 @@ class Handler(BaseHTTPRequestHandler):
                 st0 = self.arm.state()
                 q_now, busy = m.to_model(st0.by_name()), bool(st0.moving)
                 rec["fw_at_engage"] = st0.by_name()
-            st = t.track_to(m, target, grab, q_now, active, busy=busy)
+            st = t.track_to(m, target, grab, q_now, active, busy=busy,
+                            hand_rot=req.get("hand_rot"))
             rec.update(t.last)
             if st.q is not None:
                 fw = {k: v for k, v in m.to_firmware(st.q).items() if k in usable}
@@ -696,7 +698,7 @@ def lan_ip() -> str | None:
 
 def quest_key(folder: Path) -> str:
     """The Wi-Fi key, made once and kept, so the Quest's bookmark keeps working
-    from run to run. Delete host/.cert/quest-key.txt to change it."""
+    from run to run. Delete software/.cert/quest-key.txt to change it."""
     f = folder / "quest-key.txt"
     try:
         k = f.read_text(encoding="utf-8").strip()
@@ -759,7 +761,7 @@ def ensure_cert(folder: Path) -> tuple[Path, Path]:
         except (OSError, subprocess.CalledProcessError):
             raise SystemExit("the Quest page needs a certificate (or run with --no-quest): pip install cryptography "
                              "(or put openssl on PATH), or use the USB route in "
-                             "host/README.md instead")
+                             "software/README.md instead")
     return cert, key
 
 
@@ -796,12 +798,28 @@ def open_on_quest(url: str) -> bool:
         return False
 
 
+def connect_mujoco(viewer: bool) -> Arm:
+    """The arm in MuJoCo, behind the same protocol as the firmware."""
+    sys.path.insert(0, str(HERE.parent / "simulation"))
+    try:
+        from mujoco_serial import MujocoSerial
+    except ImportError as e:
+        raise SystemExit(f"MuJoCo is not installed for this Python ({e}). "
+                         "Run control.py with simulation/.venv/Scripts/python, "
+                         "see simulation/README.md")
+    from armlink.link import ArmLink
+    return Arm(ArmLink("sim", transport=MujocoSerial(viewer=viewer)))
+
+
 def main():
     ap = argparse.ArgumentParser(description="browser control panel for the arm")
     ap.add_argument("--port")
     ap.add_argument("--baud", type=int, default=115200)
     ap.add_argument("--http", type=int, default=8080)
-    ap.add_argument("--simulate", action="store_true", help="no hardware needed")
+    ap.add_argument("--simulate", nargs="?", const="kinematic", default=None,
+                    choices=["kinematic", "mujoco", "mujoco-headless"],
+                    help="no hardware needed; 'mujoco' runs the MuJoCo simulation "
+                         "(simulation/README.md), 'mujoco-headless' without its window")
     ap.add_argument("--list", action="store_true")
     ap.add_argument("--no-browser", action="store_true")
     ap.add_argument("--quest", action="store_true", help=argparse.SUPPRESS)  # now the default
@@ -809,7 +827,7 @@ def main():
                     help="do not serve the Quest 3 teleop page over Wi-Fi")
     ap.add_argument("--quest-port", type=int, default=8443)
     ap.add_argument("--no-record", action="store_true",
-                    help="do not write teleop sessions to host/logs/")
+                    help="do not write teleop sessions to software/logs/")
     args = ap.parse_args()
     RECORDER.enabled = not args.no_record
 
@@ -819,7 +837,10 @@ def main():
         return
 
     try:
-        arm = connect(args.port, args.baud, simulate=args.simulate)
+        if args.simulate and args.simulate.startswith("mujoco"):
+            arm = connect_mujoco(viewer=args.simulate == "mujoco")
+        else:
+            arm = connect(args.port, args.baud, simulate=bool(args.simulate))
     except SystemExit:
         raise
     except Exception as e:

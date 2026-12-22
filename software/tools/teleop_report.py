@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Read a teleop recording and say where it goes wrong.
 
-    python tools/teleop_report.py                      # newest file in host/logs/
+    python tools/teleop_report.py                      # newest file in software/logs/
     python tools/teleop_report.py logs/teleop-....jsonl
     python tools/teleop_report.py --timeline           # plus 1 line per second per stroke
 
@@ -288,7 +288,7 @@ def main() -> None:
     else:
         logs = sorted((HOST / "logs").glob("teleop-*.jsonl"))
         if not logs:
-            raise SystemExit("no recordings in host/logs/ yet - run control.py and use the Quest page")
+            raise SystemExit("no recordings in software/logs/ yet - run control.py and use the Quest page")
         path = logs[-1]
     recs = load(path)
     print(f"{path.name}: {len(recs)} records\n")

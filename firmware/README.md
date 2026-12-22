@@ -39,6 +39,20 @@ return at once, so a host can always send `stop`.
 
 `help` on the device lists everything with arguments.
 
+## 1.4.1
+
+- **J1 no longer keeps turning the old way after a reversal at high feed.**
+  FastAccelStepper 1.2.7 bug: when a joint with an external (UART) direction
+  pin has to reverse while steps are still queued, the library inserts a 2 ms
+  pause tagged with the *new* direction. On the retry it then believes the
+  direction already changed, never calls the direction callback, and sends the
+  new steps with the driver still set the old way. Higher feed = more steps
+  queued at the reversal = more often. `scripts/patch_fas.py` (a PlatformIO
+  pre-build script) tags the pause with the old direction so every retry goes
+  through the callback. It patches the downloaded library on each build and
+  stops the build if the library source no longer matches.
+- J2 and J3 were never affected (real DIR pins take the other code path).
+
 ## 1.4.0
 
 - **J2 and J3 steer with their DIR pins again** (GPIO 22 / 27). `diag dirpin`

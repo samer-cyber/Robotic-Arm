@@ -25,7 +25,7 @@ started, because the firmware is just counting what it sent. That number proves
 nothing. The evidence is the arm itself: watch it, and answer the prompts
 honestly. A joint running backwards will still report a perfect return.
 
-    python3 "/mnt/d/Samer/Projects/Robotic Arm/host/dirtest.py"
+    python3 "/mnt/d/Samer/Projects/Robotic Arm/software/dirtest.py"
     python3 .../dirtest.py --port /dev/ttyUSB0 --feed 0.08
     python3 .../dirtest.py --simulate          # no hardware, checks the logic
 

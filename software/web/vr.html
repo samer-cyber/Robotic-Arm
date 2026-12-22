@@ -65,6 +65,7 @@ b{color:var(--fg);font-weight:600}
           same way (it leans away from you when J2 goes +).</li>
       <li><b>Pinch the blue ball</b> on its tip, with either hand, and drag it. The real arm follows.
           Let go and it stops.</li>
+      <li><b>Pinch the ball and turn your hand</b> to turn the wrist (J4-J6) by the same amount.</li>
       <li><b>Pinch the ring at its base</b> to move the whole twin; twist your wrist while pinching
           to turn it. Stand it on the real arm to check they match.</li>
       <li>The ball is <span class="ok">green</span> while the arm follows, <span class="warn">amber</span>
@@ -318,7 +319,9 @@ async function start(mode) {
         if (wr && mid) {
           const m1 = mid.transform.position, w1 = wr.transform.position;
           h.dir = new THREE.Vector3(m1.x - w1.x, 0, m1.z - w1.z);
-        }
+          const o = wr.transform.orientation;
+          h.rot = new THREE.Quaternion(o.x, o.y, o.z, o.w);     // the wrist's orientation (XR space)
+        } else h.rot = null;
         const was = h.pinch;
         h.pinch = pinched(was, Math.hypot(pa.x - pb.x, pa.y - pb.y, pa.z - pb.z));
         h.started = h.pinch && !was;
@@ -379,7 +382,17 @@ async function start(mode) {
     if (holding) {
       armFrame.updateMatrixWorld(true);
       const p = armFrame.worldToLocal(w.copy(ball.position));
-      j = await post({ action: 'twin', grab: true, target_mm: [p.x, p.y, p.z], cfg: { feed: feed() } });
+      // The holding hand's orientation in the arm's frame: the panel turns the
+      // tool (J4-J6) by however much the hand has turned since the grab.
+      const h = hands[grab.hand];
+      let hand_rot = null;
+      if (h.rot) {
+        const qa = armFrame.getWorldQuaternion(new THREE.Quaternion()).invert().multiply(h.rot);
+        const e = new THREE.Matrix4().makeRotationFromQuaternion(qa).elements;   // column-major
+        hand_rot = [[e[0], e[4], e[8]], [e[1], e[5], e[9]], [e[2], e[6], e[10]]];
+      }
+      j = await post({ action: 'twin', grab: true, target_mm: [p.x, p.y, p.z], hand_rot,
+                       cfg: { feed: feed() } });
       if (j && Array.isArray(j.target_mm)) {
         reachDot.position.set(...j.target_mm);
         reachDot.visible = /reach/.test(j.status || '');

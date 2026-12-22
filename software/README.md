@@ -21,6 +21,8 @@ pip install pyserial numpy
 python control.py                 # auto-detect port
 python control.py --port COM3
 python control.py --simulate      # no hardware needed
+# MuJoCo physics + viewer instead (simulation/README.md sets it up):
+../simulation/.venv/Scripts/python control.py --simulate mujoco
 python control.py --list          # show serial ports
 ```
 
@@ -89,8 +91,15 @@ by how far the ball moved since you grabbed it, so a ball drawn slightly off
 the tip can never make the arm jump. The target is a point in the arm's own
 frame, so there is no hand mapping, heading or scale to get wrong, and you can
 see exactly where its reach ends (an amber dot marks the nearest point it can
-reach). Same Ready pose, reach, joint-range and speed rules as the hand mode;
-position only. Recordings get `"kind": "twin"` lines.
+reach). Same Ready pose, reach, joint-range and speed rules as the hand mode.
+All six joints: turn your hand while pinching the ball and the tool turns by
+the same amount (J4-J6, with J1-J3 keeping the tip where the ball is). The
+wrist is pitch (J4) - roll (J5) - pitch (J6), so tilting and rolling the tool
+are cheap, but yawing it about the vertical with the tip held still makes the
+whole arm swing round; expect big J4/J6 moves for a small hand yaw near the
+Ready pose (J5 = 0 lines J4 and J6 up). J4-J6 signs are still unchecked in
+`arm.json`: if the real wrist turns the opposite way to the twin, that joint's
+sign is wrong. Recordings get `"kind": "twin"` lines.
 
 WebXR only runs on https or on localhost, so there are two ways in.
 
@@ -102,7 +111,7 @@ python control.py
 
 It prints a link like `https://192.168.1.20:8443/?k=...`. Open it in the Quest
 browser **once** and bookmark it: the link is the same every run. The `k` is a
-key kept in `host/.cert/quest-key.txt` (from the network nothing can move the
+key kept in `software/.cert/quest-key.txt` (from the network nothing can move the
 arm without it; delete the file to change it), and the page remembers it, so
 `https://192.168.1.20:8443` alone works after the first visit. The browser
 warns about the certificate once, because it is self-signed: *Advanced* ->
@@ -111,7 +120,7 @@ networks. The link only changes if the PC's address on the Wi-Fi changes; a
 reserved address on the router stops that. If the Quest is plugged in by USB
 with developer mode on and `adb` on PATH, the panel opens the page on it by
 itself. `--no-quest` turns the Wi-Fi page off. The certificate lives in
-`host/.cert/` and is not committed.
+`software/.cert/` and is not committed.
 
 **Over USB** (needs developer mode on the Quest and `adb`):
 
@@ -135,7 +144,7 @@ speed limits and E-STOP still apply (space bar on the panel).
 
 **Recordings.** Every run writes what the Quest sent, what the teleop made of
 it, what the arm was told and where its step counters were, to
-`host/logs/teleop-<date>-<time>.jsonl` (`--no-record` turns it off), and the
+`software/logs/teleop-<date>-<time>.jsonl` (`--no-record` turns it off), and the
 console prints one line a second while the Quest is sending. To read one:
 
 ```bash

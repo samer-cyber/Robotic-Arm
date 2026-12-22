@@ -349,13 +349,15 @@ class Teleop:
     # ------------------------------------------------------------- VR twin --
     def track_to(self, model: ArmModel, target_mm: Optional[Sequence[float]], grab: bool,
                  q_now: Optional[Sequence[float]], active: Sequence[bool],
-                 busy: bool = False) -> Step:
+                 busy: bool = False, hand_rot: Optional[Sequence[Sequence[float]]] = None) -> Step:
         """The VR twin (web/vr.html): the target is a point in the arm's own
         frame, in mm, dragged on a full-size 3D copy of the arm in the
         headset. Absolute, so there is no stand setting, heading or scale to
-        get wrong. Position only (J1-J3), with the same reach, joint-range and
-        speed rules as the hand mode. `grab` False releases: the arm stays put.
-        q_now is only read when a grab starts."""
+        get wrong. Same reach, joint-range and speed rules as the hand mode.
+        `hand_rot` (3x3, the pinching hand's orientation in the arm frame)
+        turns the tool by however much the hand has turned since the grab, so
+        all six joints follow; without it, position only (J1-J3). `grab` False
+        releases: the arm stays put. q_now is only read when a grab starts."""
         cfg = self.cfg
         self.samples += 1
         self.t_last = time.time()
@@ -393,8 +395,10 @@ class Teleop:
             # not quite on the tool (a lagging twin, a misplaced ball), the
             # arm cannot jump to it.
             shift = T0[:3, 3] - np.asarray(target_mm, float)
+            R_h0 = None if hand_rot is None else np.asarray(hand_rot, float).reshape(3, 3)
             self.anchor = {"p_t": T0[:3, 3].copy(), "R_t": T0[:3, :3].copy(), "lo": lo, "hi": hi,
-                           "shift": shift, **self._reach(model, q0, lo, hi, T0[:3, 3])}
+                           "shift": shift, "R_h": R_h0,
+                           **self._reach(model, q0, lo, hi, T0[:3, 3])}
             self.q_cmd = q0
             self.last_target = (T0[:3, 3].copy(), T0[:3, :3].copy())
             self.settled, self.engaged, self.last_pinch = True, True, None
@@ -414,30 +418,43 @@ class Teleop:
         edge_detail = f"target {clamped:.0f} mm past what the arm can reach"
         self.last.update(wanted_mm=wanted.round(1).tolist(), clamped_mm=round(clamped, 1))
         target = (p_t - a["shift"]).round(1).tolist()      # back in the ball's terms
-        hold = ~active | (np.arange(model.n) >= 3)
+        # Rotation: the hand's turn since the grab, applied to the tool. Needs
+        # the wrist joints present; otherwise position only, wrist held.
+        use_rot = (hand_rot is not None and a.get("R_h") is not None
+                   and bool(active[3:6].all()))
+        R_t = None
+        if use_rot:
+            R_h = np.asarray(hand_rot, float).reshape(3, 3)
+            R_t = (R_h @ a["R_h"].T) @ a["R_t"]
+        hold = ~active if use_rot else (~active | (np.arange(model.n) >= 3))
+        self.last["use_rot"] = use_rot
 
         lp, lR = self.last_target
-        if self.settled and float(np.linalg.norm(p_t - lp)) < cfg.min_move_mm:
+        turned = math.degrees(float(np.linalg.norm(rot_error(R_t, lR)))) if R_t is not None else 0.0
+        if (self.settled and float(np.linalg.norm(p_t - lp)) < cfg.min_move_mm
+                and turned < cfg.min_turn_deg):
             self.status, self.detail = ("edge of reach", edge_detail) if edge else ("holding", "")
             return Step(self.status, detail=self.detail, target_mm=target)
 
         cap = cfg.max_step_deg
         if cfg.arm_speed_deg_s > 0 and dt is not None:
             cap = min(cap, max(0.5, 1.3 * cfg.arm_speed_deg_s * cfg.feed * min(max(dt, 0.02), 0.3)))
-        q, pe, _ = model.track(self.q_cmd, p_t, None, locked=hold, max_change_deg=cap,
-                               limits=(a["lo"], a["hi"]))
-        close = pe <= cfg.reach_slack_mm
+        q, pe, re = model.track(self.q_cmd, p_t, R_t, locked=hold, max_change_deg=cap,
+                                rot_weight_mm_per_rad=cfg.rot_weight,
+                                limits=(a["lo"], a["hi"]))
+        close = pe <= cfg.reach_slack_mm and (R_t is None or re <= cfg.reach_slack_deg)
         change = float(np.max(np.abs(q - self.q_cmd)))
-        self.last.update(pos_err_mm=round(pe, 1), step_deg=round(change, 2))
+        self.last.update(pos_err_mm=round(pe, 1), rot_err_deg=round(re, 1), step_deg=round(change, 2))
         if change < 0.05:
             self.settled = True
             self.status = "edge of reach" if edge else "following" if close else "out of reach"
-            self.detail = edge_detail if edge else "" if close else f"{pe:.0f} mm short"
+            self.detail = edge_detail if edge else "" if close else f"{pe:.0f} mm" + (
+                f" / {re:.0f} deg" if R_t is not None else "") + " short"
             return Step(self.status, detail=self.detail, target_mm=target)
         self.status = "edge of reach" if edge else "following"
         self.detail = edge_detail if edge else ("" if close else "catching up")
         return Step(self.status, q=[round(float(v), 3) for v in q], target_mm=target,
-                    close=close, _target=(p_t, lR))
+                    close=close, _target=(p_t, R_t if R_t is not None else lR))
 
     # ------------------------------------------------------------ the reach --
     def _ranges(self, model: ArmModel, q0: np.ndarray):
@@ -748,6 +765,39 @@ def self_test() -> bool:
     d13 = model.fk(t13.q_cmd).tcp[:3, 3] - p12
     check("twin: ball off the tool -> no jump, moves by the drag", np.allclose(d13, [0, 0, -40], atol=2),
           str(d13.round(1)))
+
+    # VR twin, six joints: the hand turns 25 deg while the ball stays put ->
+    # the tool turns 25 deg the same way, the tip stays where it was.
+    def rz(deg):
+        c, s = math.cos(math.radians(deg)), math.sin(math.radians(deg))
+        return np.array([[c, -s, 0], [s, c, 0], [0, 0, 1.0]])
+    def rx(deg):
+        c, s = math.cos(math.radians(deg)), math.sin(math.radians(deg))
+        return np.array([[1.0, 0, 0], [0, c, -s], [0, s, c]])
+    Rh0 = rx(30) @ rz(-40)                                # any starting hand orientation
+    for name, turn in (("about z", rz(25)), ("about x", rx(25))):
+        t14 = T()
+        R0 = model.fk(list(READY)).tcp[:3, :3]
+        t14.track_to(model, p12, True, list(READY), active, hand_rot=Rh0.tolist())
+        for _ in range(40):
+            st = t14.track_to(model, p12, True, None, active, hand_rot=(turn @ Rh0).tolist())
+            if st.q is not None:
+                t14.accepted(st)
+        T14 = model.fk(t14.q_cmd).tcp
+        err = math.degrees(float(np.linalg.norm(rot_error(turn @ R0, T14[:3, :3]))))
+        moved = float(np.linalg.norm(T14[:3, 3] - p12))
+        wrist = float(np.max(np.abs(t14.q_cmd[3:6] - np.asarray(READY[3:6], float))))
+        check(f"twin: hand turned 25 deg {name} -> tool turned (wrist moves)",
+              err < 3.0 and moved < 5.0 and wrist > 5.0,
+              f"rot err {err:.1f} deg, tip moved {moved:.1f} mm, wrist {wrist:.0f} deg")
+    t15 = T()
+    t15.track_to(model, p12, True, list(READY), active)
+    for _ in range(10):
+        st = t15.track_to(model, p12 + [0, 0, 30], True, None, active)
+        if st.q is not None:
+            t15.accepted(st)
+    check("twin: no hand rotation sent -> wrist holds",
+          np.allclose(t15.q_cmd[3:6], np.asarray(READY[3:6], float)), str(t15.q_cmd[3:6].round(2)))
     print("teleop self-test", "passed" if ok else "FAILED")
     return ok
 

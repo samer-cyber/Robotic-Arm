@@ -34,9 +34,9 @@ jlcpcb/
 .env
 *.local.*
 # Self-signed certificate + private key for the Quest page (control.py --quest).
-host/.cert/
+software/.cert/
 # Teleop recordings (control.py writes one per run).
-host/logs/
+software/logs/
 # Vendor datasheets are copyrighted; they stay on disk and are linked from
 # docs/datasheets.md instead of being redistributed.
 hardware/datasheets/
@@ -44,12 +44,13 @@ hardware/datasheets/
 media/raw/
 
 # --- runtime data --------------------------------------------------------------
-host/recordings/
-host/datasets/
+# Recorded datasets and trained weights stay local (or on the Hugging Face Hub).
+ai/data/
+ai/outputs/
+simulation/outputs/
 
 # --- tooling / generated ------------------------------------------------------
 .claude/
 *.rpt
 # Raw Fusion exports; the baked meshes in description/meshes are what is used.
 description/cad-raw/*.stl
-Parametric cycloidal generator/
